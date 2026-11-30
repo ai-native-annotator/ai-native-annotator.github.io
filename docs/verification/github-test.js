@@ -65,7 +65,11 @@ function fakeGitHub() {
     const writes = m[1].startsWith(user.login + '/') || (m[1] === 'acme/corpus' && user.push);
     if (rest === '') return json(200, { default_branch: 'main', permissions: { push: writes } });
     let x;
-    if ((x = /^\/git\/trees\/(.+)$/.exec(rest))) return json(200, { tree: Object.keys(repo.branches[x[1]] || {}).map((p) => ({ path: p, type: 'blob' })) });
+    if ((x = /^\/git\/trees\/(.+)$/.exec(rest))) {
+      const b = repo.branches[x[1]] ? x[1] : Object.keys(repo.branches).find((n) => head(m[1], n) === x[1]);
+      return json(200, { tree: Object.keys(repo.branches[b] || {}).map((p) => ({ path: p, type: 'blob', sha: sha(repo.branches[b][p]) })) });
+    }
+    if (rest === '/branches') return json(200, Object.keys(repo.branches).map((name) => ({ name, commit: { sha: head(m[1], name) } })));
     if ((x = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) return repo.branches[x[1]] ? json(200, { object: { sha: head(m[1], x[1]) } }) : json(404, { message: 'Not Found' });
     if (rest === '/git/refs' && req.method() === 'POST') {
       if (!writes) return json(403, { message: 'Resource not accessible' });
@@ -235,14 +239,29 @@ function fakeGitHub() {
   await asUser('tok-mod');
   await mode('moderate');
   await page.waitForSelector('.md-setup .md-find');
-  check('the setup asks for the repository only, and starts from the one the open document came from',
-    await page.inputValue('.md-setup .gh-repo') === 'acme/corpus' && !(await page.$('.md-setup .gh-branch')) && !(await page.$('.md-setup .gh-path')));
+  check('the setup asks for the repository and, if one likes, a keyword of the file name: no branch',
+    await page.inputValue('.md-setup .gh-repo') === 'acme/corpus' && !(await page.$('.md-setup .gh-branch')) && !!(await page.$('.md-setup .md-keyword')));
+  // an annotation may also simply be on a branch: carol's, of another file, with no pull request;
+  // and a branch that has nothing of its own is not one
+  hub.repos['acme/corpus'].branches.carol = { ...hub.repos['acme/corpus'].branches.main, 'docs/other.umr': '# :: snt1\nIndex: 1\nWords: x\n' };
+  hub.repos['acme/corpus'].branches.idle = { ...hub.repos['acme/corpus'].branches.main };
+  await page.fill('.md-setup .md-keyword', 'nothing-like-this');
+  await page.click('.md-setup .md-find');
+  await page.waitForSelector('.md-setup .warn');
+  check('a keyword of the file name that matches nothing finds nothing', !(await page.$('.md-group')));
+  await page.fill('.md-setup .md-keyword', '');
   await page.click('.md-setup .md-find');
   await page.waitForSelector('.md-pulls li');
-  const groups = await page.$$eval('.md-group', (e) => e.map((x) => x.querySelector('.md-file').textContent + ' ' + x.querySelector('.note').textContent));
+  const allGroups = await page.$$eval('.md-group', (e) => e.map((x) => `${x.querySelector('.md-file').textContent}: ${[...x.querySelectorAll('.md-pulls li')].map((l) => l.textContent).join(' | ')}`));
+  check('with no keyword every annotated file is listed, whatever branch its annotations are on: pull requests, and a branch that holds the file itself',
+    allGroups.length === 2 && /^docs\/turtle\.umr: alice#1.*\| bob#2/.test(allGroups[0]) && /^docs\/other\.umr: carol分支 carol$/.test(allGroups[1]), allGroups.join(' || '));
+  await page.fill('.md-setup .md-keyword', 'TURTLE');
+  await page.press('.md-setup .md-keyword', 'Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.md-group').length === 1);
+  const groups = await page.$$eval('.md-group', (e) => e.map((x) => x.querySelector('.md-file').textContent));
   const found = await page.$$eval('.md-pulls li', (e) => e.map((x) => x.textContent));
-  check('the annotations are found without naming a branch or a file: listed by file, each pull request with a tick',
-    groups.join() === 'docs/turtle.umr → main' && found.length === 2 && /alice#1/.test(found[0]) && /bob#2/.test(found[1])
+  check('a keyword keeps the files whose name has it: one file, its annotations from the different branches, each with a tick',
+    groups.join() === 'docs/turtle.umr' && found.length === 2 && /alice#1/.test(found[0]) && /bob#2/.test(found[1])
       && (await page.$$eval('.md-pulls input:checked', (e) => e.length)) === 2, `${groups.join()} · ${found.join(' | ')}`);
   await page.click('.md-setup .md-start');
   await page.waitForSelector('.md-main .md-cols', { timeout: 120000 });
@@ -334,7 +353,7 @@ function fakeGitHub() {
   const made = await page.textContent('#modal .gh-done');
   check('a base branch that does not exist is made from the default branch, and the pull request goes to it',
     /没有分支 adjudicated/.test(made) && hub.repos['acme/corpus'].branches.adjudicated?.['README.md'] === '# corpus\n'
-      && hub.pulls[hub.pulls.length - 1].base === 'adjudicated' && hub.pulls[hub.pulls.length - 1].branch === 'annotate/mona/docs-turtle', made);
+      && hub.pulls[hub.pulls.length - 1].base === 'adjudicated' && hub.pulls[hub.pulls.length - 1].branch === 'annotate/mona/adjudicated/docs-turtle', made);
   await page.click('#modal-close');
   await page.evaluate(() => {             // back to the branch the moderation is of
     const all = JSON.parse(localStorage.getItem('skillparse_github_docs'));

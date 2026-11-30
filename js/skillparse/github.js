@@ -132,6 +132,7 @@ export async function ensureBranch(src, base, info = null) {
 
 /**
  * An annotation submitted: the .umr written to the annotator's branch `annotate/<login>/<file>`
+ * (`annotate/<login>/<base>/<file>` when it goes to another branch than the default one)
  * (in the repository itself with write access, else in their fork) and a pull request to the base
  * branch opened, or the one already open for that branch updated. onStep(text) says how far it is.
  * A base branch the repository does not have is made first (ensureBranch).
@@ -150,7 +151,8 @@ export async function submitAnnotation(src, text, { title, note = '', onStep = (
     await gh(`/repos/${src.owner}/${src.repo}/forks`, { method: 'POST', body: {} });
     for (let k = 0; k < 20 && !(await gh(`/repos/${where.owner}/${where.repo}`, { okStatus: [404] })); k++) await sleep(1500);
   }
-  const branch = `annotate/${user.login}/${slug(src.path)}`;
+  // one branch per annotator, file and branch it goes to: the same person may annotate for several branches
+  const branch = `annotate/${user.login}/${base === info.default_branch ? '' : `${slug(base)}/`}${slug(src.path)}`;
   const path = umrPath(src.path);
   onStep('commit');
   await commitFile(where, { branch, from, path, text, message: `Annotate ${path}` });
@@ -166,31 +168,62 @@ export async function submitAnnotation(src, text, { title, note = '', onStep = (
 }
 
 /**
- * Every open pull request of the repository that is an annotation, by the file it annotates and
- * the branch it goes to: the ones made here (MARK names the file), and any other that changes a
- * .umr file. [{base, path, pulls: [{number, title, login, url, sha, repo: {owner, repo}, updated}]}],
- * the files with the most annotations first.
+ * The annotations there are in a repository, by the file they annotate, whatever branch each is
+ * on or goes to: annotators work on branches of their own, and what is moderated is the same file
+ * on several of them. An annotation is
+ *
+ *   an open pull request   made here (MARK names the file), or any other that changes a .umr file:
+ *                          the file at its head; it is named after the branch it goes to (its
+ *                          author, when that is the default branch)
+ *   a branch               other than the default one whose .umr file is not the default branch's
+ *                          (no pull request needed): named after the branch
+ *
+ * `keyword` keeps the files whose path has it (any case). Returns {base: the default branch,
+ * groups: [{path, sources: [{name, kind: 'pull' | 'branch', number, branch, title, url, sha,
+ * repo: {owner, repo}, updated}]}]}, the files with the most annotations first.
  */
-export async function annotationGroups(src) {
-  const pulls = await gh(`/repos/${src.owner}/${src.repo}/pulls?state=open&per_page=100`);
+export async function annotationGroups(src, keyword = '') {
+  const info = await repoInfo(src);
+  const base = info.default_branch;
+  const at = `/repos/${src.owner}/${src.repo}`;
+  const wanted = (path) => /\.umr$/i.test(path) && path.toLowerCase().includes(keyword.trim().toLowerCase());
   const groups = new Map();
+  const add = (path, source) => {
+    if (!groups.has(path)) groups.set(path, { path, sources: [] });
+    const list = groups.get(path).sources;
+    const name = list.some((x) => x.name === source.name) ? `${source.name}#${source.number || list.length + 1}` : source.name;
+    list.push({ ...source, name });
+  };
+  const pulls = await gh(`${at}/pulls?state=open&per_page=100`);
+  const heads = new Set();
   let looked = 0;
   for (const p of pulls) {
-    if (!p.head?.repo) continue;            // its fork is gone
+    if (!p.head?.repo || p.head.ref.startsWith('adjudicate/')) continue;       // its fork is gone, or it is a moderation's own
+    if (p.head.repo.full_name === `${src.owner}/${src.repo}` || p.head.repo.owner.login === src.owner) heads.add(p.head.ref);
     const marked = new RegExp(`${MARK} path="([^"]+)"`).exec(p.body || '');
     let paths = marked ? [marked[1]] : [];
-    if (!marked && looked++ < 30) {         // made by hand: the .umr files it changes
-      const files = await gh(`/repos/${src.owner}/${src.repo}/pulls/${p.number}/files?per_page=100`);
-      paths = files.map((f) => f.filename).filter((f) => /\.umr$/i.test(f) && !p.head.ref.startsWith('adjudicate/'));
-    }
-    for (const path of paths) {
-      const key = `${p.base.ref}\n${path}`;
-      if (!groups.has(key)) groups.set(key, { base: p.base.ref, path, pulls: [] });
-      groups.get(key).pulls.push({ number: p.number, title: p.title, login: p.user?.login || `#${p.number}`, url: p.html_url, sha: p.head.sha,
-        repo: { owner: p.head.repo.owner.login, repo: p.head.repo.name }, updated: p.updated_at });
+    if (!marked && looked++ < 30) paths = (await gh(`${at}/pulls/${p.number}/files?per_page=100`)).map((f) => f.filename);
+    for (const path of paths.filter(wanted)) {
+      add(path, { name: p.base.ref === base ? p.user?.login || `#${p.number}` : p.base.ref, kind: 'pull', number: p.number, branch: p.base.ref,
+        title: p.title, url: p.html_url, sha: p.head.sha, repo: { owner: p.head.repo.owner.login, repo: p.head.repo.name }, updated: p.updated_at });
     }
   }
-  return [...groups.values()].sort((a, b) => b.pulls.length - a.pulls.length || a.path.localeCompare(b.path));
+  // branches that hold an annotation themselves
+  const tree = async (ref) => new Map(((await gh(`${at}/git/trees/${encodeURIComponent(ref)}?recursive=1`, { okStatus: [404, 409] }))?.tree || [])
+    .filter((f) => f.type === 'blob' && wanted(f.path)).map((f) => [f.path, f.sha]));
+  const branches = (await gh(`${at}/branches?per_page=100`)).filter((b) => b.name !== base && !heads.has(b.name) && !/^(adjudicate|annotate)\//.test(b.name)).slice(0, 40);
+  if (branches.length) {
+    const main = await tree(base);
+    for (const b of branches) {
+      for (const [path, sha] of await tree(b.commit.sha)) {
+        if (main.get(path) === sha) continue;
+        if (groups.get(path)?.sources.some((x) => x.kind === 'pull' && x.branch === b.name)) continue;     // a pull request to this branch is its annotation
+        add(path, { name: b.name, kind: 'branch', number: null, branch: b.name, title: '', url: `https://github.com/${src.owner}/${src.repo}/blob/${enc(b.name)}/${enc(path)}`,
+          sha: b.commit.sha, repo: { owner: src.owner, repo: src.repo }, updated: '' });
+      }
+    }
+  }
+  return { base, groups: [...groups.values()].sort((a, b) => b.sources.length - a.sources.length || a.path.localeCompare(b.path)) };
 }
 
 /**
