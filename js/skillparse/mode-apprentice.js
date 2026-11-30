@@ -5,7 +5,8 @@
  * piece given its fragment of the graph), then the document wave (modal, temporal, coreference).
  *
  *   left    the sentence's graph as it stands, as a drawing or as UMR text; what the step on the
- *           right wrote is marked, and a click on a node of the drawing shows the step that wrote it
+ *           right wrote is marked, and a click on a node (a box of the drawing, a variable of the
+ *           text) shows the step that wrote it
  *   right   how the sentence is cut: every piece under the piece it was cut from, with its kind
  *           and what was written for it; and the step picked there (the one waiting to be checked,
  *           unless another is clicked): its piece, what it decides, what the skill says, what it
@@ -40,7 +41,7 @@ addStrings({
   apStart: '开始这一句', apStartHelp: '这一句还没开始。第一步会看整句，决定它是什么。',
   apRunNext: '运行下一步', apWorking: '「{skill}」正在做这一步…',
   apDecides: '这一步在决定什么', apSkillText: '这个 skill 的完整说明', apAnswer: '它的回答', apAsked: 'Jev 被问了什么', apLooked: '它查了什么（{n}）',
-  apHands: '它把这一块再分成', apHandsNone: '不再往下分：这一块到此为止。', apOutline: '这一句是怎么一块一块分下去的', apOutlineHelp: '点一行看那一步；点左边图里的节点也行。', apViewDrawing: '图', apViewText: 'UMR 文本', apNotRun: '这一步还没运行。', apToWaiting: '去等你确认的那一步', apTypedBy: '类型由 sent_type 判定：{type}', apTypeOf: '这是类型判断；这一块接着由「{skill}」来写', apFrom: '↑ 它是从这一块分出来的', apWholeSentence: '整句', apDoneNote: '这一句的步骤都做完了：任何一步仍然可以点开来看、改，或加提示重跑。', apEmptyGraph: '这一句还没有图。',
+  apHands: '它把这一块再分成', apHandsNone: '不再往下分：这一块到此为止。', apOutline: '这一句是怎么一块一块分下去的', apOutlineHelp: '点一行看那一步；点左边图里的节点、或 UMR 文本里的变量也行。', apViewDrawing: '图', apViewText: 'UMR 文本', apNotRun: '这一步还没运行。', apToWaiting: '去等你确认的那一步', apTypedBy: '类型由 sent_type 判定：{type}', apTypeOf: '这是类型判断；这一块接着由「{skill}」来写', apFrom: '↑ 它是从这一块分出来的', apWholeSentence: '整句', apDoneNote: '这一句的步骤都做完了：任何一步仍然可以点开来看、改，或加提示重跑。', apEmptyGraph: '这一句还没有图。',
   apRight: '对，下一步', apEdit: '✎ 我来改', apHint: '💬 加提示重跑', apSave: '保存我的答案', apCancel: '取消', apHintGo: '带提示重跑',
   apHintPlaceholder: '告诉它哪里不对，比如：这里是并列，不是一个谓词', apBadJson: 'JSON 写得不对：{e}',
   apError: '这一步出错了：{e}', apErrorHelp: '加一句提示让它重做，或者自己写出答案。',
@@ -66,7 +67,7 @@ addStrings({
   apStart: 'Start this sentence', apStartHelp: 'This sentence has not started. The first step looks at the whole sentence and decides what it is.',
   apRunNext: 'Run the next step', apWorking: '“{skill}” is doing this step …',
   apDecides: 'What this step decides', apSkillText: "The skill's full instructions", apAnswer: 'Its answer', apAsked: 'What Jev was asked', apLooked: 'What it looked up ({n})',
-  apHands: 'It cuts this piece into', apHandsNone: 'Not cut further: this piece ends here.', apOutline: 'How this sentence is cut, piece by piece', apOutlineHelp: 'Click a line to see its step; a node of the drawing on the left works too.', apViewDrawing: 'Drawing', apViewText: 'UMR text', apNotRun: 'This step has not run yet.', apToWaiting: 'Go to the step waiting for you', apTypedBy: 'Its kind was decided by sent_type: {type}', apTypeOf: 'This is the decision of the kind; “{skill}” then writes this piece', apFrom: '↑ It was cut from this piece', apWholeSentence: 'the whole sentence', apDoneNote: 'The steps of this sentence are done: any of them can still be opened, corrected, or run again with a hint.', apEmptyGraph: 'This sentence has no graph yet.',
+  apHands: 'It cuts this piece into', apHandsNone: 'Not cut further: this piece ends here.', apOutline: 'How this sentence is cut, piece by piece', apOutlineHelp: 'Click a line to see its step; a node of the drawing on the left, or a variable of the UMR text, works too.', apViewDrawing: 'Drawing', apViewText: 'UMR text', apNotRun: 'This step has not run yet.', apToWaiting: 'Go to the step waiting for you', apTypedBy: 'Its kind was decided by sent_type: {type}', apTypeOf: 'This is the decision of the kind; “{skill}” then writes this piece', apFrom: '↑ It was cut from this piece', apWholeSentence: 'the whole sentence', apDoneNote: 'The steps of this sentence are done: any of them can still be opened, corrected, or run again with a hint.', apEmptyGraph: 'This sentence has no graph yet.',
   apRight: 'Right, next step', apEdit: '✎ I will correct it', apHint: '💬 Again, with a hint', apSave: 'Save my answer', apCancel: 'Cancel', apHintGo: 'Run again with the hint',
   apHintPlaceholder: 'Say what is wrong, e.g.: these are two coordinated clauses, not one predicate', apBadJson: 'Not valid JSON: {e}',
   apError: 'This step failed: {e}', apErrorHelp: 'Give it a hint and run it again, or write the answer yourself.',
@@ -335,6 +336,29 @@ function header() {
     h('button', { class: 'btn sm', disabled: S.item + 1 >= sents().length, text: t('apNextSentence'), onclick: () => goSentence(S.item + 1) }));
 }
 
+/**
+ * The sentence's UMR text with every node in it a thing to click, as the boxes of the drawing are:
+ * a variable (with its concept where the node is written) shows the step that wrote it, and the
+ * nodes of the step on screen are marked.
+ */
+function umrText(g, pick) {
+  const by = new Map(g.nodes.map((n) => [n.var, n]));
+  const text = `${g.penman || ''}${g.document ? `\n\n${g.document}` : ''}`;
+  const vars = [...by.keys()].sort((a, b) => b.length - a.length).map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!vars.length) return h('pre', { class: 'block ap-umr', text });
+  const re = new RegExp(`(?<![\\w-])(${vars.join('|')})(\\s*/\\s*[^\\s()]+)?(?![\\w-])`, 'g');
+  const parts = [];
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    const n = by.get(m[1]);
+    parts.push(text.slice(at, m.index), h('span', { class: `ap-var${S.wave === SENTENCE_WAVE && n.node && n.node === S.node ? ' on' : ''}`,
+      'data-var': m[1], text: m[0], onclick: () => pick(m[1]) }));
+    at = m.index + m[0].length;
+  }
+  parts.push(text.slice(at));
+  return h('pre', { class: 'block ap-umr' }, parts);
+}
+
 async function drawGraph(el) {
   const key = `${S.skillset}|${S.doc}|${S.item}|${S.graphStamp}|${S.node}|${S.wave}`;
   if (ui.graph?.key !== key) {
@@ -353,7 +377,7 @@ async function drawGraph(el) {
   const pick = (v) => { const n = g.nodes.find((x) => x.var === v); if (n?.node && S.wave === SENTENCE_WAVE) selectNode(n.node).catch(() => {}); };
   clear(el, head,
     S.wave === DOCUMENT_WAVE ? relationsBlock(g) : null,
-    ui.view === 'text' ? h('pre', { class: 'block ap-umr', text: `${g.penman || ''}${g.document ? `\n\n${g.document}` : ''}` })
+    ui.view === 'text' ? umrText(g, pick)
       : graphPanel(g, { onPick: pick, docRelations: false, help: '' }));
 }
 

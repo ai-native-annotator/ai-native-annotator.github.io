@@ -395,6 +395,8 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .ap-graph { position: sticky; top: 0; display: grid; gap: 6px; min-width: 0; }
 .ap-side { display: grid; gap: 12px; min-width: 0; }
 .ap-umr { font-size: 13px; white-space: pre; overflow: auto; margin: 0; }
+.ap-var { cursor: pointer; border-radius: 3px; } .ap-var:hover { background: var(--line-soft); }
+.ap-var.on { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
 .ap-outline ol { list-style: none; margin: 4px 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); max-height: 34vh; overflow: auto; }
 .ap-outline li { display: flex; gap: 6px; align-items: baseline; padding: 3px 8px 3px 6px; cursor: pointer; font-size: 12.5px; }
 .ap-outline li:hover { background: var(--line-soft); } .ap-outline li[aria-selected="true"] { background: var(--accent-soft); }

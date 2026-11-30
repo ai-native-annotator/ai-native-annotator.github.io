@@ -351,6 +351,13 @@ const check = (label, ok, extra = '') => {
   await page.click('.ap-view button >> nth=1');
   await page.waitForSelector('.ap-umr');
   check('the graph can be read as UMR text instead', /\(s1x \/ 是-01/.test(await page.textContent('.ap-umr')) && !(await page.$('.ap-graph .graph-panel')), await page.textContent('.ap-umr'));
+  await page.click('.ap-outline li >> nth=1');
+  await settled();
+  await page.click('.ap-umr .ap-var[data-var="s1x"] >> nth=0');
+  await settled();
+  check('a variable of the UMR text opens the step that wrote it, as a box of the drawing does, and that step\'s nodes are marked in the text',
+    (await page.getAttribute('.ap-outline li >> nth=0', 'aria-selected')) === 'true'
+      && (await page.$$eval('.ap-umr .ap-var.on', (e) => e.map((x) => x.dataset.var))).includes('s1x'), await page.textContent('.ap-umr'));
   await page.click('.ap-view button >> nth=0');
   await page.waitForSelector('.ap-graph .graph-panel');
   await page.click('.ap-main');
