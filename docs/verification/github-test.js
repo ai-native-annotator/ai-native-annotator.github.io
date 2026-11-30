@@ -6,7 +6,8 @@
  *      submits: a branch annotate/<login>/<file> with the .umr, and a pull request to the base branch.
  *   2. A second annotator, without write access, does the same through a fork; submitting again
  *      updates the same pull request.
- *   3. The moderator finds both pull requests, and the page compares them with AnCast++ (sentence,
+ *   3. The moderator names the repository only: its annotation pull requests are listed by file,
+ *      each with a tick, and the page compares them with AnCast++ (sentence,
  *      modal, temporal, coreference and comprehensive F; identical sentences); sentences everybody
  *      agrees on are taken as they are.
  *   4. A sentence that differs shows the two annotations side by side with the differing lines
@@ -234,12 +235,15 @@ function fakeGitHub() {
   await asUser('tok-mod');
   await mode('moderate');
   await page.waitForSelector('.md-setup .md-find');
-  check('the setup starts from the file the open document came from',
-    await page.inputValue('.md-setup .gh-repo') === 'acme/corpus' && await page.inputValue('.md-setup .gh-path') === 'docs/turtle.txt');
+  check('the setup asks for the repository only, and starts from the one the open document came from',
+    await page.inputValue('.md-setup .gh-repo') === 'acme/corpus' && !(await page.$('.md-setup .gh-branch')) && !(await page.$('.md-setup .gh-path')));
   await page.click('.md-setup .md-find');
   await page.waitForSelector('.md-pulls li');
+  const groups = await page.$$eval('.md-group', (e) => e.map((x) => x.querySelector('.md-file').textContent + ' ' + x.querySelector('.note').textContent));
   const found = await page.$$eval('.md-pulls li', (e) => e.map((x) => x.textContent));
-  check('both annotators\' pull requests are found', found.length === 2 && /alice#1/.test(found[0]) && /bob#2/.test(found[1]), found.join(' | '));
+  check('the annotations are found without naming a branch or a file: listed by file, each pull request with a tick',
+    groups.join() === 'docs/turtle.umr → main' && found.length === 2 && /alice#1/.test(found[0]) && /bob#2/.test(found[1])
+      && (await page.$$eval('.md-pulls input:checked', (e) => e.length)) === 2, `${groups.join()} · ${found.join(' | ')}`);
   await page.click('.md-setup .md-start');
   await page.waitForSelector('.md-main .md-cols', { timeout: 120000 });
   await settled();

@@ -5,7 +5,7 @@
  *
  *   an annotator   opens a .txt or .umr file of a repository, annotates it here, and submits the
  *                  .umr as a pull request from a branch of their own (a fork, without write access)
- *   a moderator    lists the open pull requests that annotate the same file, compares them
+ *   a moderator    lists the repository's open annotation pull requests by file, compares one file's
  *                  (mode-moderate.js), and merges the version they decide on into the base branch
  *
  * A source file `docs/a.txt` is annotated as `docs/a.umr`; a `.umr` source is annotated in place.
@@ -166,27 +166,31 @@ export async function submitAnnotation(src, text, { title, note = '', onStep = (
 }
 
 /**
- * The open pull requests to the base branch that annotate `path`: the ones made here (MARK), and
- * any other that changes the file. [{number, title, login, url, sha, repo: {owner, repo}, updated}]
+ * Every open pull request of the repository that is an annotation, by the file it annotates and
+ * the branch it goes to: the ones made here (MARK names the file), and any other that changes a
+ * .umr file. [{base, path, pulls: [{number, title, login, url, sha, repo: {owner, repo}, updated}]}],
+ * the files with the most annotations first.
  */
-export async function annotationPulls(src) {
-  const base = src.base || (await repoInfo(src)).default_branch;
-  const path = umrPath(src.path);
-  const pulls = await gh(`/repos/${src.owner}/${src.repo}/pulls?state=open&base=${encodeURIComponent(base)}&per_page=100`);
-  const out = [];
+export async function annotationGroups(src) {
+  const pulls = await gh(`/repos/${src.owner}/${src.repo}/pulls?state=open&per_page=100`);
+  const groups = new Map();
   let looked = 0;
   for (const p of pulls) {
-    const marked = (p.body || '').includes(`${MARK} path="${path}"`);
-    if (!marked) {
-      if ((p.body || '').includes(MARK) || looked++ >= 30) continue;       // another file's, or too many to look into
-      const files = await gh(`/repos/${src.owner}/${src.repo}/pulls/${p.number}/files?per_page=100`);
-      if (!files.some((f) => f.filename === path)) continue;
-    }
     if (!p.head?.repo) continue;            // its fork is gone
-    out.push({ number: p.number, title: p.title, login: p.user?.login || `#${p.number}`, url: p.html_url, sha: p.head.sha,
-      repo: { owner: p.head.repo.owner.login, repo: p.head.repo.name }, updated: p.updated_at });
+    const marked = new RegExp(`${MARK} path="([^"]+)"`).exec(p.body || '');
+    let paths = marked ? [marked[1]] : [];
+    if (!marked && looked++ < 30) {         // made by hand: the .umr files it changes
+      const files = await gh(`/repos/${src.owner}/${src.repo}/pulls/${p.number}/files?per_page=100`);
+      paths = files.map((f) => f.filename).filter((f) => /\.umr$/i.test(f) && !p.head.ref.startsWith('adjudicate/'));
+    }
+    for (const path of paths) {
+      const key = `${p.base.ref}\n${path}`;
+      if (!groups.has(key)) groups.set(key, { base: p.base.ref, path, pulls: [] });
+      groups.get(key).pulls.push({ number: p.number, title: p.title, login: p.user?.login || `#${p.number}`, url: p.html_url, sha: p.head.sha,
+        repo: { owner: p.head.repo.owner.login, repo: p.head.repo.name }, updated: p.updated_at });
+    }
   }
-  return out;
+  return [...groups.values()].sort((a, b) => b.pulls.length - a.pulls.length || a.path.localeCompare(b.path));
 }
 
 /**

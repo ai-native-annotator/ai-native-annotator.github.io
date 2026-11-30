@@ -2,7 +2,7 @@
  * Moderate mode: several annotators' pull requests for the same file (github.js), compared and
  * made into one version, which is merged into the base branch.
  *
- *   setup   the repository, branch and file; the open pull requests that annotate it; start
+ *   setup   the repository; its open annotation pull requests, by the file they annotate; start on one file
  *   left    the sentences: agreed by all (taken as they are), decided, still open
  *   middle  how much the annotators agree (AnCast++, run in the page's Python: bridge/iaa.py); for the
  *           sentence on screen two annotations side by side, the lines that differ marked, the
@@ -20,7 +20,7 @@ import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem, sentenceGra
 import { py, loadPackages } from './py.js';
 import { lineDiff } from './diff.js';
 import { importDocument, openImported } from './dialogs.js';
-import { annotationPulls, fileText, docSource, umrPath, mergeModerated, ensureBranch } from './github.js';
+import { annotationGroups, fileText, docSource, umrPath, mergeModerated, parseRepo } from './github.js';
 import { needToken, sourceFields } from './github-ui.js';
 import { readJson, writeJson } from './local.js';
 import { setMode } from './modes.js';
@@ -29,8 +29,8 @@ import { addStrings, t, getLang } from './i18n.js';
 addStrings({
   modeModerate: '审定',
   moSetupTitle: '审定：把几位标注者的 pull request 合成一个版本',
-  moSetupDesc: '每位标注者用「GitHub ▾ → 提交我的标注」为同一个文件各开一个 pull request。这里把它们取下来逐句比较：一致的句子直接采用，不一致的由你决定用谁的，或者自己改；最后把定下来的版本合并进主分支。',
-  moFind: '找这个文件的标注', moNone: '这个文件现在没有打开的标注 pull request。', moStart: '开始审定（{n} 份）', moNeedTwo: '至少要两份标注才能比较。',
+  moSetupDesc: '每位标注者用「GitHub ▾ → 提交我的标注」为同一个文件各开一个 pull request。填仓库，这里把所有打开的标注 pull request 按文件列出来；勾选一个文件的几份，取下来逐句比较：一致的句子直接采用，不一致的由你决定用谁的，或者自己改；最后把定下来的版本合并进主分支。',
+  moFind: '找这个仓库里的标注', moNone: '这个仓库现在没有打开的标注 pull request。', moStart: '审定这个文件（{n} 份）', moRepo: '仓库（owner/name，或仓库的 GitHub 地址）', moSearching: '正在找标注…', moNeedTwo: '至少要两份标注才能比较。',
   moFetching: '正在取 #{n}（{login}）…', moComparing: '正在比较…', moTaking: '一致的句子直接采用：{k}/{n}', moNoFile: '#{n} 里没有 {path}',
   moProgress: '已定 {done}/{n} 句', moMerge: '合并进 {base}…', moAgreement: '一致性（AnCast++，{n} 句）', moPair: '比较', moSent: '句级图', moModal: '情态', moTemporal: '时间', moCoref: '共指', moComp: '综合', moSame: '完全一致的句子', moSentF: '这一句的 AnCast F', moAncast: 'AnCast++（Sun & Xue 2024）的 F：句级图是带标签关系的 F；情态、时间、共指按文档算；综合是四项合在一起。',
   moSentence: '第 {n} 句', moAllSame: '几份标注完全一致，已直接采用。', moDiffer: '这一句的 AnCast F：{f}（概念 {c}）', moNoGraph: '有一份标注这一句没有图。',
@@ -46,8 +46,8 @@ addStrings({
 }, {
   modeModerate: 'Moderate',
   moSetupTitle: 'Moderate: several annotators\' pull requests made into one version',
-  moSetupDesc: 'Each annotator opens a pull request for the same file with “GitHub ▾ → Submit my annotation”. Here they are fetched and compared sentence by sentence: sentences everybody agrees on are taken as they are; for the others you decide whose to use, or change it yourself; then the version you decided on is merged into the base branch.',
-  moFind: 'Find the annotations of this file', moNone: 'No open pull request annotates this file.', moStart: 'Start moderating ({n} annotations)', moNeedTwo: 'Comparing takes at least two annotations.',
+  moSetupDesc: 'Each annotator opens a pull request for the same file with “GitHub ▾ → Submit my annotation”. Give the repository: its open annotation pull requests are listed by file; tick the ones of a file, and they are fetched and compared sentence by sentence: sentences everybody agrees on are taken as they are; for the others you decide whose to use, or change it yourself; then the version you decided on is merged into the base branch.',
+  moFind: 'Find the annotations in this repository', moNone: 'This repository has no open annotation pull request.', moStart: 'Moderate this file ({n} annotations)', moRepo: 'Repository (owner/name, or its GitHub address)', moSearching: 'Looking for annotations …', moNeedTwo: 'Comparing takes at least two annotations.',
   moFetching: 'Fetching #{n} ({login}) …', moComparing: 'Comparing …', moTaking: 'Sentences everybody agrees on are taken: {k}/{n}', moNoFile: '#{n} has no {path}',
   moProgress: '{done} of {n} sentences decided', moMerge: 'Merge into {base}…', moAgreement: 'Agreement (AnCast++, {n} sentences)', moPair: 'Compared', moSent: 'Sentence graphs', moModal: 'Modal', moTemporal: 'Temporal', moCoref: 'Coreference', moComp: 'Comprehensive', moSame: 'Identical sentences', moSentF: 'AnCast F of this sentence', moAncast: 'F scores of AnCast++ (Sun & Xue 2024): sentence graphs by labeled relations; modal, temporal and coreference over the document; comprehensive is the four together.',
   moSentence: 'Sentence {n}', moAllSame: 'The annotations are identical; taken as it is.', moDiffer: 'AnCast F of this sentence: {f} (concepts {c})', moNoGraph: 'One of the annotations has no graph for this sentence.',
@@ -66,7 +66,7 @@ const KEEP = 'skillparse_moderation';
 /** AnCast++'s scores of two annotations of a document, as the table shows them. */
 const SCORES = ['sent', 'modal', 'temporal', 'coref', 'comp'];
 const COMPARE = 'compare_annotations';
-const ui = { doc: '', summary: null, opening: null, pulls: null, src: null, busy: '', err: '', detail: null, drawn: '', switching: false, asking: null,
+const ui = { doc: '', summary: null, opening: null, groups: null, repo: null, busy: '', err: '', detail: null, drawn: '', switching: false, asking: null,
   starting: false, other: false, fields: null };
 
 const session = (id = S.doc) => readJson(KEEP)[id] || null;
@@ -107,22 +107,23 @@ async function compare(annotators) {
 
 async function find(fields) {
   ui.err = '';
-  ui.busy = t('moComparing');
+  ui.busy = t('moSearching');
   render();
   try {
-    ui.src = await fields.read();
-    // a branch to moderate into that is not there yet is made (from the default branch)
-    if ((await ensureBranch(ui.src, ui.src.base)).created) toast(t('ghMadeBranch', { base: ui.src.base }), 8000);
-    ui.pulls = (await annotationPulls(ui.src)).map((p) => ({ ...p, picked: true }));
-  } catch (e) { ui.err = e.message; ui.pulls = null; }
+    const repo = parseRepo(fields.repo.value);
+    if (!repo) throw new Error(t('ghRepo'));
+    ui.repo = { owner: repo.owner, repo: repo.repo };
+    writeJson('skillparse_github_last', { ...readJson('skillparse_github_last', {}), ...ui.repo });
+    ui.groups = (await annotationGroups(ui.repo)).map((g) => ({ ...g, pulls: g.pulls.map((p) => ({ ...p, picked: true })) }));
+  } catch (e) { ui.err = e.message; ui.groups = null; }
   ui.busy = '';
   ui.drawn = '';
   render();
 }
 
-async function start() {
-  const src = ui.src;
-  const picked = ui.pulls.filter((p) => p.picked);
+async function start(group) {
+  const src = { ...ui.repo, base: group.base, path: group.path };
+  const picked = group.pulls.filter((p) => p.picked);
   ui.err = '';
   ui.starting = true;
   try {
@@ -150,7 +151,7 @@ async function start() {
     const s = session();
     const firstOpen = summary.sentences.findIndex((x, i) => !s.taken[i]);
     ui.busy = '';
-    ui.pulls = null;
+    ui.groups = null;
     if (firstOpen > 0) await selectItem(firstOpen);
     status(t('moProgress', { done: same.length, n: summary.count }));
   } catch (e) {
@@ -200,21 +201,23 @@ async function stamp(list) {
 
 function setup(el) {
   const fields = ui.fields || (ui.fields = sourceFields(docSource(S.doc)));
-  const picked = (ui.pulls || []).filter((p) => p.picked).length;
+  const group = (g) => {
+    const picked = g.pulls.filter((p) => p.picked).length;
+    return h('li', { class: 'md-group card' },
+      h('div', { class: 'row' }, h('strong', { class: 'md-file', text: g.path }), h('span', { class: 'note', text: `→ ${g.base}` })),
+      h('ul', { class: 'md-pulls' }, g.pulls.map((p) => h('li', {}, h('label', { class: 'row' },
+        h('input', { type: 'checkbox', checked: p.picked, onchange: (e) => { p.picked = e.target.checked; ui.drawn = ''; render(); } }),
+        h('strong', { text: p.login }), h('a', { href: p.url, target: '_blank', rel: 'noopener', text: `#${p.number}` }),
+        h('span', { class: 'note', text: `${p.title} · ${String(p.updated || '').slice(0, 10)}` }))))),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary md-start', text: t('moStart', { n: picked }), disabled: picked < 2 || Boolean(ui.busy), onclick: () => start(g) }),
+        picked < 2 ? h('span', { class: 'note', text: t('moNeedTwo') }) : null));
+  };
   clear(el, h('div', { class: 'md-setup card' },
     h('h3', { text: t('moSetupTitle') }), h('div', { class: 'note', text: t('moSetupDesc') }), needToken(),
-    h('label', { class: 'gh-field' }, h('span', { text: t('ghRepo') }), fields.repo),
-    h('label', { class: 'gh-field' }, h('span', { text: t('ghBranch') }), fields.branch),
-    h('label', { class: 'gh-field' }, h('span', { text: t('ghPath') }), fields.path),
+    h('label', { class: 'gh-field' }, h('span', { text: t('moRepo') }), fields.repo),
     h('div', {}, h('button', { class: 'btn md-find', text: t('moFind'), disabled: Boolean(ui.busy), onclick: () => find(fields) })),
-    ui.pulls ? (ui.pulls.length ? h('ul', { class: 'md-pulls' }, ui.pulls.map((p) => h('li', {}, h('label', { class: 'row' },
-      h('input', { type: 'checkbox', checked: p.picked, onchange: (e) => { p.picked = e.target.checked; ui.drawn = ''; render(); } }),
-      h('strong', { text: p.login }), h('a', { href: p.url, target: '_blank', rel: 'noopener', text: `#${p.number}` }),
-      h('span', { class: 'note', text: `${p.title} · ${String(p.updated || '').slice(0, 10)}` })))))
-      : h('div', { class: 'warn', text: t('moNone') })) : null,
-    ui.pulls?.length ? h('div', { class: 'row' },
-      h('button', { class: 'btn primary md-start', text: t('moStart', { n: picked }), disabled: picked < 2 || Boolean(ui.busy), onclick: start }),
-      picked < 2 ? h('span', { class: 'note', text: t('moNeedTwo') }) : null) : null,
+    ui.groups ? (ui.groups.length ? h('ul', { class: 'md-groups' }, ui.groups.map(group)) : h('div', { class: 'warn', text: t('moNone') })) : null,
     ui.busy ? h('div', { class: 'loading' }, h('span', { class: 'spinner' }), ui.busy) : null,
     ui.err ? h('div', { class: 'err', text: ui.err }) : null,
     ui.other && session() ? h('div', {}, h('button', { class: 'btn sm ghost', text: t('moPrev'), onclick: () => { ui.other = false; ui.drawn = ''; render(); } })) : null));
@@ -445,10 +448,10 @@ function draw() {
   const el = document.getElementById('focus');
   if (S.mode !== 'moderate' || !S.desc) return;
   const s = session();
-  if (ui.doc !== S.doc && !ui.starting) Object.assign(ui, { doc: S.doc, summary: null, detail: null, drawn: '', other: false, fields: null, pulls: null, err: '' });
+  if (ui.doc !== S.doc && !ui.starting) Object.assign(ui, { doc: S.doc, summary: null, detail: null, drawn: '', other: false, fields: null, groups: null, err: '' });
   if (!s || ui.other || ui.starting) {
     if (el.dataset.view !== 'moderate-setup') { el.dataset.view = 'moderate-setup'; ui.drawn = ''; }
-    const sig = JSON.stringify([S.doc, ui.busy, ui.err, ui.pulls?.map((p) => p.picked), getLang()]);
+    const sig = JSON.stringify([S.doc, ui.busy, ui.err, ui.groups?.map((g) => g.pulls.map((p) => p.picked)), getLang()]);
     if (sig !== ui.drawn) { ui.drawn = sig; setup(el); }
     return;
   }

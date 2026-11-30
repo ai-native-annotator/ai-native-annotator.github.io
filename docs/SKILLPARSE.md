@@ -529,13 +529,14 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 多人标注同一个文件，审定全程用 git。浏览器直接调 `api.github.com`，token 和别的 key 一起存在 `localStorage`（`annotator_secrets.github`），不经过任何服务器。
 
+0. **审定人找标注**：只填仓库。`annotationGroups(repo)` 取仓库所有打开的 pull request，按「目标分支 + 被标注的文件」分组（本工具开的看正文里的标记；手工开的看它改了哪些 `.umr`），界面按文件列出，每个 pull request 一个勾，在一个文件下勾两份以上开始。
 1. **标注者**（`github-ui.js`）：`openFromGitHub()` 列出仓库某分支上的 `.txt` / `.umr`（git trees），取下来 `importDocument()`，并记下它的来源（`docSource(id)`：`{owner, repo, base, path}`，存在 `skillparse_github_docs`）。`submitAnnotation(src, text)`：有写权限就在原仓库、否则先 fork，在分支 `annotate/<login>/<文件>` 上写 `umrPath(path)`（`a.txt` → `a.umr`），向 `base` 开 pull request；这个分支已有打开的 pull request 时只更新文件。pull request 正文里带一行 `<!-- skillparse-annotation path="…" -->`，审定人靠它找（手工开的 pull request 按它改动的文件找）。
 2. **比较**（`bridge/iaa.py`，`Session.iaa_open(annotations)`）：用 AnCast++（`vendor/ancast-0.1.1`，MIT，原样打包；它要 numpy，页面第一次比较前用 `loadPackages(['numpy'])` 让 Pyodide 取）。每两位标注者建一个 `DocumentMatch`（默认参数），每一句建 AnCast 的 `Sentence` 和 `MatchResolution`（锚定相似的概念、沿邻居传播来配对节点），和 `ancast -s doc` 走同样的步骤，所以数值一样：句级（带标签关系的 F，微平均）、modal、temporal、coref（后两项按闭包）和综合 F；每句另有它自己的 `lbd_fscore`。不用爬山的 Smatch。由它的节点配对（`match_list01`）得到**差别清单**（`Pair.differences`：只有一边有的节点、概念不同、属性不同、关系标签不同、对齐不同、只有一边有的关系、文档级关系只有一边有或标签不同）和「把 B 的变量改成 A 的名字」的文本（`Pair.renamed`，并排对照用）。文档级关系的两端按全文的配对换成同一套名字再比。
 3. **合并版本是一篇普通文档**（`<文件>.moderated`，只有句子）。「用这一份」= `iaa_take(i, name, chosen, keep)`：那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 wave 0，照常转换成两波的步骤（不要求前面的句子先有）。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量，按配对换成那一句所取标注里的变量，对不上的不带过来（`dropped`）；后面已经取了、又指向这一句的句子按同样办法重放一遍（手动改过的 `keep` 不动）。完全一致的句子开始时直接取第一位的。
 4. **模型的看法**：`user_panel` 的 `compare_annotations`（`panel_start(name, i, pair=[a, b])`，输入里的 `annotations`、`differences` 来自 `iaa.CURRENT.prompt`），回答 `differences`（每处 `{about, a, b, prefer: A | B | either | neither, why}`）和 `summary`。只显示，不改任何东西。
 5. **手动改**：切到专家模式改这一句。审定界面记着每句取来时的文本（`taken[i].mark`），再看到时不一样了就标成「手动改过」。
 6. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、每句取自谁），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。
-7. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、找标注、合并前都会先调；没有写权限或仓库是空的就报错说明）。
+7. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、合并前都会先调；没有写权限或仓库是空的就报错说明）。
 8. 取下来的标注、每句的决定、模型的看法存在 `localStorage`（`skillparse_moderation`，按文档名）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
 
 ## 15. 网站更新之后页面起不来（`boot-check.js`）
