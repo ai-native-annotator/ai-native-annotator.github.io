@@ -382,18 +382,18 @@ async function askPanel(name, i, signal, { comment = '', upto, onTool, pair } = 
   return r;
 }
 
-/** How many sentences one answer of a whole-document generation writes. */
-const GENERATE_CHUNK = 10;
-/** The first answer is short, so that there is something to correct while the rest is written. */
-const GENERATE_FIRST = 3;
 /** Seconds one sentence takes to generate, per model, as measured in this browser (a guess before that). */
 const RATES = 'skillparse_generate_rate';
 const RATE_GUESS = 20;
 
 /**
- * The whole document generated (user_panel umr_generate_doc), from sentence `from` on: several
- * sentences in one answer, each put where wave 0 would have put it and loaded into the waves after
- * it. Stops at a sentence that could not be loaded. Returns {made, error}.
+ * The whole document generated (user_panel umr_generate_doc), from sentence `from` on: the model is
+ * asked for all of it in one answer, each sentence put where wave 0 would have put it and loaded
+ * into the waves after it. An answer that stops short (a sentence left out, one that cannot be
+ * loaded, an answer cut off) is followed by a request for the rest, from the first sentence still
+ * missing, given all that is there by then; it stops when a request adds nothing twice in a row.
+ * Returns {made, error}. A failure is also kept in localStorage (skillparse_last_error), to be
+ * looked at afterwards.
  *
  * S.generating says how far it is, for a progress bar: the sentences being written now
  * (from..upto), how many are done (of `count`), when it and this answer started, how many
@@ -404,54 +404,49 @@ export async function generateDocument(from = 0) {
     const total = S.desc.doc.sents.length;
     const model = modelFor('generate');
     const rates = readJson(RATES);
-    const progress = { from, upto: from, total, first: from, count: total - from, done: 0, started: Date.now(), since: Date.now(),
+    const upto = total - 1;
+    const progress = { from, upto, total, first: from, count: total - from, done: 0, started: Date.now(), since: Date.now(),
       tools: 0, rate: rates[model] || RATE_GUESS };
     let error = '';
+    let empty = 0;              // requests in a row that added no sentence
     try {
-      for (let i = from; i < total && !S.cancel && !error;) {
-        const upto = Math.min(total, i + (i === from ? GENERATE_FIRST : GENERATE_CHUNK)) - 1;
+      for (let i = from; i < total && !S.cancel;) {
         Object.assign(progress, { from: i, upto, since: Date.now(), tools: 0 });
         S.generating = progress;
         render();
-        // an answer that could not be used (a sentence left out, or one that cannot be loaded) is
-        // asked for once more, from the first sentence still missing; then it stops there
         let problem = '';
-        for (let attempt = 0; attempt < 2 && i <= upto && !S.cancel; attempt++) {
-          problem = '';
-          let made = 0;
-          try {
-            const r = await askPanel('umr_generate_doc', i, signal, { upto, onTool: () => { progress.tools++; } });
-            const res = await py('distribute_generated', { sentences: r.output?.sentences || [], model: r.model });
-            made = res.made.length;
-            if (res.errors.length) problem = t('genAllStopped', { n: res.errors[0].index, e: res.errors[0].error });
-            else if (made < upto - i + 1) problem = t('genAllStopped', { n: i + made + 1, e: t('genMissing') });
-          } catch (err) {
-            if (S.cancel || err?.name === 'AbortError' || [401, 402, 403].includes(err?.status)) throw err;   // asking again would not help
-            problem = err.message;
-          }
-          if (made) {
-            // how long a sentence took, kept for the next estimate (the last answers count most)
-            const took = (Date.now() - progress.since) / 1000 / made;
-            progress.rate = rates[model] ? (rates[model] + took) / 2 : took;
-            rates[model] = progress.rate;
-            writeJson(RATES, rates);
-          }
-          progress.done += made;
-          i += made;
-          changed();
-          await refresh({ detail: false });
-          if (problem && attempt === 0) {
-            status(`${problem} · ${t('genRetry')}`);
-            Object.assign(progress, { from: i, since: Date.now(), tools: 0 });
-          }
+        let made = 0;
+        try {
+          const r = await askPanel('umr_generate_doc', i, signal, { upto, onTool: () => { progress.tools++; } });
+          const res = await py('distribute_generated', { sentences: r.output?.sentences || [], model: r.model });
+          made = res.made.length;
+          if (res.errors.length) problem = t('genAllStopped', { n: res.errors[0].index, e: res.errors[0].error });
+          else if (made < upto - i + 1) problem = t('genAllStopped', { n: i + made + 1, e: t('genMissing') });
+        } catch (err) {
+          if (S.cancel || err?.name === 'AbortError' || [401, 402, 403].includes(err?.status)) throw err;   // asking again would not help
+          problem = err.message;
         }
-        error = problem;
+        if (made) {
+          // how long a sentence took, kept for the next estimate (the last answers count most)
+          const took = (Date.now() - progress.since) / 1000 / made;
+          progress.rate = rates[model] ? (rates[model] + took) / 2 : took;
+          rates[model] = progress.rate;
+          writeJson(RATES, rates);
+        }
+        progress.done += made;
+        i += made;
+        changed();
+        await refresh({ detail: false });
+        empty = made ? 0 : empty + 1;
+        if (problem && (empty >= 2 || i >= total)) { error = i >= total ? '' : problem; break; }
+        if (problem) status(`${problem} · ${t('genRetry')}`);
       }
     } catch (err) {
       error = err.message;
     } finally {
       S.generating = null;
     }
+    if (error) writeJson('skillparse_last_error', { at: new Date().toISOString(), what: 'umr_generate_doc', model, doc: S.doc, sentences: total, done: progress.done, error });
     status(error ? `${t('error')}: ${error}` : S.cancel ? t('stopped') : t('genAllDone', { n: progress.done }));
     await refresh();
     return { made: progress.done, error };

@@ -3,7 +3,7 @@
  * steps as the manual mode, which the other two scripts cover.
  *
  * Expert:
- *   1. One button generates the whole document, several sentences in one answer (nothing before it);
+ *   1. One button generates the whole document in one answer (nothing before it);
  *      a document-level relation the model wrote with the earlier sentence is with the later one.
  *   2. A sentence shows its graph, its UMR text and its document-level relations in words
  *      (「玳」 句1 … 「它」), not variables; a relation's label can be changed, a relation deleted, one added.
@@ -232,7 +232,7 @@ const check = (label, ok, extra = '') => {
   check('the manual mode has every step of what the expert mode made',
     (await page.$$eval('.tree li', (e) => e.length)) >= 2 && await page.evaluate(() => getComputedStyle(document.getElementById('focus')).display === 'none'));
 
-  // a longer document is written in several answers; each is given all that was written before
+  // a longer document is asked for in one answer too; the rest of an answer that stops short is asked for next
   await importDoc('long', '一。\n二。\n三。\n四。\n五。\n六。\n七。\n八。\n九。\n十。\n十一。\n十二。\n十三。\n十四。');
   await mode('expert');
   await page.waitForSelector('.fx-start .fx-generate');
@@ -243,9 +243,9 @@ const check = (label, ok, extra = '') => {
   await settled();
   const chunks = calls.generatedDoc.slice(docsBefore).map((c) => `${c[0]}-${c[c.length - 1]}`).join(' ');
   const given = calls.generatedBefore.slice(docsBefore).map((b) => b.length).join(' ');
-  check('a longer document is written in several answers (3 sentences first), each given every sentence written before it, not the last five',
-    chunks === '1-3 3-3 4-13 14-14' && given === '0 2 3 13', `${chunks} | given ${given}`);
-  check('a sentence an answer left out is asked for once more, and the generation goes on', /生成了 14 句/.test(await page.textContent('#status')), await page.textContent('#status'));
+  check('a longer document is asked for whole, in one answer; what an answer leaves out is asked for next, given every sentence written by then',
+    chunks === '1-14 14-14' && given === '0 13', `${chunks} | given ${given}`);
+  check('so a sentence an answer left out does not stop the generation', /生成了 14 句/.test(await page.textContent('#status')), await page.textContent('#status'));
   // two nodes that are one concept are merged: one node, the words of both, the edges of both
   const merged = await page.evaluate(async () => {
     const { py } = await import('./js/skillparse/py.js');
