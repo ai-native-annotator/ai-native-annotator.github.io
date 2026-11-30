@@ -15,11 +15,11 @@ import { readJson, writeJson } from './local.js';
 import { addStrings } from './i18n.js';
 
 addStrings({
-  modeTitle: '怎么做这篇文档：手动（四栏，什么都能动）、专家（整篇生成，逐句改正）、学徒（一步一步，每步有讲解）、审定（比较几位标注者的 pull request，合并成一个版本）',
-  modeManual: '手动', modeExpert: '专家', modeApprentice: '学徒',
+  modeTitle: '怎么做这篇文档：Raw（四栏，什么都能动）、专家（整篇生成，逐句改正）、学徒（一步一步，每步有讲解）、审定（比较几位标注者的 pull request，合并成一个版本）',
+  modeManual: 'Raw', modeExpert: '专家', modeApprentice: '学徒',
 }, {
-  modeTitle: 'How to work on this document: manual (four panes, everything by hand), expert (the whole document generated, corrected sentence by sentence), apprentice (one step at a time, each explained), moderate (several annotators\' pull requests compared and merged into one version)',
-  modeManual: 'Manual', modeExpert: 'Expert', modeApprentice: 'Apprentice',
+  modeTitle: 'How to work on this document: raw (four panes, everything by hand), expert (the whole document generated, corrected sentence by sentence), apprentice (one step at a time, each explained), moderate (several annotators\' pull requests compared and merged into one version)',
+  modeManual: 'Raw', modeExpert: 'Expert', modeApprentice: 'Apprentice',
 });
 
 const MODES = ['manual', 'expert', 'apprentice', 'moderate'];

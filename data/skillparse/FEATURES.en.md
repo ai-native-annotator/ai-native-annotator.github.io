@@ -2,7 +2,7 @@
 
 Step-by-step UMR annotation in the browser: SkillParseUMR's annotation procedure runs in the page itself, with no server. Your model API keys stay in this computer's browser.
 
-## 0. Three ways to work (toolbar: Manual | Expert | Apprentice)
+## 0. Three ways to work (toolbar: Raw | Expert | Apprentice)
 
 They are three views of the same annotation; switch at any time, and everything is still there.
 
@@ -14,7 +14,7 @@ They are three views of the same annotation; switch at any time, and everything 
   - Two nodes that are one concept (Uzbek `sovg'a qildi`): say in the chat "make X and Y one node, sovg'a-qil", and the model merges them (`merge_nodes`); the node is aligned to both words. The Uzbek procedure writes noun + qil-/et-/ber-/ol-/bo'l- as one node (`sovg'a-qil`) when it generates.
   - "Generate this sentence again" takes an optional hint; Enter = right, next sentence; Shift+Enter = previous. No step ids; tool calls stay closed.
 - **Apprentice** (for understanding): nothing is generated ahead. On the left, the sentence's graph so far (or its UMR text); on the right, **how the sentence is cut piece by piece** (each piece under the piece it was cut from, with its kind and the concepts written for it), and under that the step picked: its piece of the sentence, what it decides, the skill's full instructions, what it looked up, its answer, what it cuts the piece into. A click on a line, or on a node of the drawing, shows that step. For the step waiting for you, Enter if it is right. **Any step** (of a finished sentence or a loaded file too) can be corrected by hand, or run again with a hint (Tab). The sentence graphs first, then the document level.
-- **Manual**: the four panes described below, everything by hand.
+- **Raw**: the four panes described below, everything by hand.
 
 ## 0.5 Several annotators and moderation (GitHub ▾, and Moderate in the toolbar)
 

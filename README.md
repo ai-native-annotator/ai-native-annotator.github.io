@@ -93,10 +93,10 @@ The feature list people see in the page (the **?** button) is
 [`data/skillparse/FEATURES.en.md`](data/skillparse/FEATURES.en.md) ·
 [`FEATURES.zh.md`](data/skillparse/FEATURES.zh.md).
 
-**Three ways to work** (the toolbar's Manual | Expert | Apprentice; views of the same steps,
+**Three ways to work** (the toolbar's Raw | Expert | Apprentice | Moderate; views of the same steps,
 switched at any time). _Expert_: the whole document is generated, then corrected one sentence at
 a time, with the document-level relations written in words and a chat that changes this sentence
-or the whole document. _Apprentice_: one step at a time, each explained. _Manual_: the four panes
+or the whole document. _Apprentice_: one step at a time, each explained. _Raw_: the four panes
 above.
 
 **Several annotators, moderated with git** (GitHub ▾ and the Moderate mode; a GitHub token in
@@ -184,9 +184,9 @@ Penman 显示，只看关系和内容：要由下一步展开的部分写成 `<n
 网页每一层怎么调用（按钮 → 浏览器里的 Python → 模型服务 → .umr），详见
 **[`docs/SKILLPARSE.md`](docs/SKILLPARSE.md)**。
 
-**三种做法**（顶栏：手动 | 专家 | 学徒，是同一份标注的三种界面，随时切换）：专家模式整篇自动生成，
+**三种做法**（顶栏：Raw | 专家 | 学徒 | 审定，是同一份标注的三种界面，随时切换）：专家模式整篇自动生成，
 再一句一句改，文档级关系用词显示，右边的对话可以改本句或改全文；学徒模式一次只看一步，每步有讲解；
-手动模式就是上面说的四栏。
+Raw 模式就是上面说的四栏。
 
 **多人标注，用 git 审定**（顶栏的 GitHub ▾ 和「审定」模式；GitHub token 在设置里填，只存本机）：标注者打开仓库里的
 `.txt` 或 `.umr` 文件，标完提交成自己分支上的 pull request（没有写权限就从 fork 开）。审定人的页面找到这个文件的各个
