@@ -390,7 +390,23 @@ span.fx-rel-label { color: var(--muted); }
 
 /* apprentice: one step */
 body[data-mode="apprentice"] .focus { overflow: auto; }
-.ap { max-width: 920px; width: 100%; margin: 0 auto; padding: 12px 18px 24px; display: grid; gap: 12px; align-content: start; }
+.ap { width: 100%; margin: 0 auto; padding: 12px 18px 24px; display: grid; gap: 12px; align-content: start; }
+.ap-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr); gap: 16px; align-items: start; }
+.ap-graph { position: sticky; top: 0; display: grid; gap: 6px; min-width: 0; }
+.ap-side { display: grid; gap: 12px; min-width: 0; }
+.ap-umr { font-size: 13px; white-space: pre; overflow: auto; margin: 0; }
+.ap-outline ol { list-style: none; margin: 4px 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); max-height: 34vh; overflow: auto; }
+.ap-outline li { display: flex; gap: 6px; align-items: baseline; padding: 3px 8px 3px 6px; cursor: pointer; font-size: 12.5px; }
+.ap-outline li:hover { background: var(--line-soft); } .ap-outline li[aria-selected="true"] { background: var(--accent-soft); }
+.ap-outline li.pending { color: var(--muted); }
+.ap-mark { width: 1em; text-align: center; color: var(--success); } .ap-mark.wait { color: var(--accent); } .ap-outline li.pending .ap-mark { color: var(--faint); } .ap-outline li.error .ap-mark { color: var(--danger); }
+.ap-outline .edge, .ap-hands .edge { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.ap-piece { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.ap-sum { color: var(--muted); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.ap-place { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ap-link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; text-align: left; }
+.ap-link:hover, .ap-go:hover { text-decoration: underline; } .ap-go { cursor: pointer; }
+@media (max-width: 1000px) { .ap-cols { grid-template-columns: 1fr; } .ap-graph { position: static; } }
 .ap-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ap-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; background: var(--panel); box-shadow: var(--shadow-md); }
 .ap-head { display: flex; gap: 8px; align-items: baseline; }

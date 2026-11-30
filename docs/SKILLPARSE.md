@@ -521,7 +521,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 **学徒（`mode-apprentice.js`）**
 
-只用 sentence、document 两波。屏幕上是等着确认的那一步（`episode.awaiting[0]`）：这一块原文（`input.span` 标出来）、这一步在决定什么（每个 skill 一段讲解）、skill 的全文（点开才取）、回答（Penman）、Jev 被问了什么、查了什么、交给下一步什么；下面是这一句到这一步为止的图。主按钮和回车做同一件事：没开始 → `runNext()`；等确认 → `confirmAndNext()`；这一句做完 → 下一句；最后一句做完 → 进文档级。「我来改」是 `saveOutput`，Tab 是带提示 `runNode`。
+只用 sentence、document 两波。两栏：左边是这一句的图（`graphPanel`，或 UMR 文本 `graph(i).penman`；点节点 = 选写它的那一步），右边上面是切分大纲（`outline()`：每一块一行，放在它分出来的那一块下面；一块在底下是两步，`sent_type` 判类型、对应的 skill 写图，这里合成一行），下面是选中的那一步。刚跑完、等着确认的那一步（`episode.awaiting[0]`）会自动选中，之后点哪一步就看哪一步；任何跑过的一步都能「我来改」、加提示重跑（做完的句子、载入的文件也一样）。那一步显示：这一块原文（`input.span` 标出来）、这一步在决定什么（每个 skill 一段讲解）、skill 的全文（点开才取）、回答（Penman）、Jev 被问了什么、查了什么、交给下一步什么；下面是这一句到这一步为止的图。主按钮和回车做同一件事：没开始 → `runNext()`；等确认 → `confirmAndNext()`；这一句做完 → 下一句；最后一句做完 → 进文档级。「我来改」是 `saveOutput`，Tab 是带提示 `runNode`。
 
 **一个概念对着几个 token**：节点的对齐本来就是一段（`[首, 尾]`）。`apply_change` 有两个改动专门管这件事：`set_span`（改一个节点对着的字）和 `merge_nodes`（`var` 并进 `into`：边和属性都归 `into`，对齐取两者的并集，可以同时给新概念）。乌兹别克语的轻动词结构（名词 + `qil-` / `et-` / `ber-` / `ol-` / `bo'l-`）在 `uz/predicate`、`uz/umr_generate` 里规定写成一个节点，概念是整个复合词的词干形式，用连字符连起来（`sovg'a-qil`、`qaror-qabul-qil`），对齐盖住全部的词。
 

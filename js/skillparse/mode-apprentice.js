@@ -3,10 +3,16 @@
  *
  * Nothing is generated ahead. The sentence wave is done first (each sentence cut into pieces, each
  * piece given its fragment of the graph), then the document wave (modal, temporal, coreference).
- * One step is on screen: its piece of the sentence, what the step decides, what the skill
- * says about it, what it looked up, and what it answered; the person says it is right, corrects
- * it by hand, or has it done again with a hint, and only then comes the next step. Under it, the
- * sentence's graph as it stands, with what this step wrote marked.
+ *
+ *   left    the sentence's graph as it stands, as a drawing or as UMR text; what the step on the
+ *           right wrote is marked, and a click on a node of the drawing shows the step that wrote it
+ *   right   how the sentence is cut: every piece under the piece it was cut from, with its kind
+ *           and what was written for it; and the step picked there (the one waiting to be checked,
+ *           unless another is clicked): its piece, what it decides, what the skill says, what it
+ *           looked up, what it answered, and the pieces it hands on
+ *
+ * Any step can be looked at, corrected by hand or done again with a hint, a finished sentence's
+ * (or a loaded file's) too; the step waiting to be checked is confirmed before the next one runs.
  *
  * It drives the same actions as the manual mode (run the next step, confirm, write an output,
  * re-run with a hint) on the same steps. Keys: Enter does the main button; Tab opens the hint.
@@ -34,7 +40,7 @@ addStrings({
   apStart: '开始这一句', apStartHelp: '这一句还没开始。第一步会看整句，决定它是什么。',
   apRunNext: '运行下一步', apWorking: '「{skill}」正在做这一步…',
   apDecides: '这一步在决定什么', apSkillText: '这个 skill 的完整说明', apAnswer: '它的回答', apAsked: 'Jev 被问了什么', apLooked: '它查了什么（{n}）',
-  apHands: '它交给下一步的', apHandsNone: '没有交给下一步的：这一块到此为止。',
+  apHands: '它把这一块再分成', apHandsNone: '不再往下分：这一块到此为止。', apOutline: '这一句是怎么一块一块分下去的', apOutlineHelp: '点一行看那一步；点左边图里的节点也行。', apViewDrawing: '图', apViewText: 'UMR 文本', apNotRun: '这一步还没运行。', apToWaiting: '去等你确认的那一步', apTypedBy: '类型由 sent_type 判定：{type}', apTypeOf: '这是类型判断；这一块接着由「{skill}」来写', apFrom: '↑ 它是从这一块分出来的', apWholeSentence: '整句', apDoneNote: '这一句的步骤都做完了：任何一步仍然可以点开来看、改，或加提示重跑。', apEmptyGraph: '这一句还没有图。',
   apRight: '对，下一步', apEdit: '✎ 我来改', apHint: '💬 加提示重跑', apSave: '保存我的答案', apCancel: '取消', apHintGo: '带提示重跑',
   apHintPlaceholder: '告诉它哪里不对，比如：这里是并列，不是一个谓词', apBadJson: 'JSON 写得不对：{e}',
   apError: '这一步出错了：{e}', apErrorHelp: '加一句提示让它重做，或者自己写出答案。',
@@ -60,7 +66,7 @@ addStrings({
   apStart: 'Start this sentence', apStartHelp: 'This sentence has not started. The first step looks at the whole sentence and decides what it is.',
   apRunNext: 'Run the next step', apWorking: '“{skill}” is doing this step …',
   apDecides: 'What this step decides', apSkillText: "The skill's full instructions", apAnswer: 'Its answer', apAsked: 'What Jev was asked', apLooked: 'What it looked up ({n})',
-  apHands: 'What it hands on', apHandsNone: 'Nothing is handed on: this piece ends here.',
+  apHands: 'It cuts this piece into', apHandsNone: 'Not cut further: this piece ends here.', apOutline: 'How this sentence is cut, piece by piece', apOutlineHelp: 'Click a line to see its step; a node of the drawing on the left works too.', apViewDrawing: 'Drawing', apViewText: 'UMR text', apNotRun: 'This step has not run yet.', apToWaiting: 'Go to the step waiting for you', apTypedBy: 'Its kind was decided by sent_type: {type}', apTypeOf: 'This is the decision of the kind; “{skill}” then writes this piece', apFrom: '↑ It was cut from this piece', apWholeSentence: 'the whole sentence', apDoneNote: 'The steps of this sentence are done: any of them can still be opened, corrected, or run again with a hint.', apEmptyGraph: 'This sentence has no graph yet.',
   apRight: 'Right, next step', apEdit: '✎ I will correct it', apHint: '💬 Again, with a hint', apSave: 'Save my answer', apCancel: 'Cancel', apHintGo: 'Run again with the hint',
   apHintPlaceholder: 'Say what is wrong, e.g.: these are two coordinated clauses, not one predicate', apBadJson: 'Not valid JSON: {e}',
   apError: 'This step failed: {e}', apErrorHelp: 'Give it a hint and run it again, or write the answer yourself.',
@@ -81,7 +87,7 @@ addStrings({
   apKind: { jev: 'Jev answers closed questions', agent: 'a model follows the skill', rule: 'a rule, no model' },
 });
 
-const ui = { editing: false, hinting: false, node: '', drawn: '', graph: null, switching: false, skillText: new Map() };
+const ui = { editing: false, hinting: false, node: '', drawn: '', graph: null, switching: false, skillText: new Map(), follow: '', view: 'drawing' };
 
 const sents = () => S.desc?.doc?.sents || [];
 const waiting = () => {
@@ -100,11 +106,33 @@ async function toWave(name, i = 0) {
   await selectItem(i);
 }
 
+const TYPER = 'sent_type';
+const stepsOf = (id) => (S.episode?.nodes || []).filter((n) => n.parent === id);
+/** The step that writes a piece: the step of its kind under its sent_type step, when there is one. */
+const writer = (n) => (n.skill === TYPER ? stepsOf(n.id).find((k) => k.skill !== TYPER) || n : n);
+
+/**
+ * How the sentence is cut: [{step, type, depth}], a piece under the piece it was cut from. A piece
+ * is two steps underneath (sent_type decides its kind, the step of that kind writes it); here
+ * it is one line, `step` the one that writes it and `type` its sent_type step.
+ */
+function outline() {
+  const out = [];
+  const add = (n, depth) => {
+    const step = writer(n);
+    out.push({ step, type: step === n ? null : n, depth });
+    stepsOf(step.id).forEach((k) => add(k, depth + 1));
+  };
+  (S.episode?.nodes || []).filter((n) => n.parent === null || n.parent === undefined).forEach((n) => add(n, 0));
+  return out;
+}
+
 /** What the main button does now (Enter does the same). */
 function primary() {
   if (S.running > 0) return null;
   const first = waiting();
   if (ui.editing || ui.hinting) return null;
+  if (first && S.node !== first.id) return { text: t('apToWaiting'), run: () => selectNode(first.id) };
   if (first) return first.status === 'ok' ? { text: t('apRight'), run: () => confirmAndNext(first.id) } : null;
   if (S.episode?.error) return null;
   if (hasPending()) return { text: t(S.episode?.started ? 'apRunNext' : 'apStart'), run: () => runNext() };
@@ -159,12 +187,49 @@ function skillView(d) {
   return details;
 }
 
+/** A piece's kind as the outline and the lists name it: what sent_type said, else the step's skill. */
+const kindOf = (step, type) => { const ty = type || (step.skill === TYPER ? step : null); return ty?.status === 'ok' && ty.summary ? ty.summary : step.skill; };
+const mark = (n) => (n.status === 'error' ? '!' : n.status !== 'ok' ? '○' : n.confirmed ? '✓' : '●');
+
 function handsOn(d) {
-  const kids = (S.episode?.nodes || []).filter((n) => n.parent === d.id);
-  if (d.status !== 'ok') return null;
+  const kids = stepsOf(d.id);
+  if (d.status !== 'ok' || d.skill === TYPER) return null;
   return h('div', { class: 'ap-hands' }, h('div', { class: 'ap-label', text: t('apHands') }),
-    kids.length ? h('ul', {}, kids.map((k) => h('li', {}, h('span', { class: 'sk', text: k.skill }), k.edge ? h('span', { class: 'edge', text: ` :${k.edge}` }) : null,
+    kids.length ? h('ul', {}, kids.map((k) => h('li', { class: 'ap-go', onclick: () => selectNode(writer(k).id) },
+      h('span', { class: 'sk', text: kindOf(writer(k), writer(k) === k ? null : k) }), k.edge ? h('span', { class: 'edge', text: ` ${k.edge}` }) : null,
       k.text ? ` “${k.text}”` : ''))) : h('div', { class: 'note', text: t('apHandsNone') }));
+}
+
+/** Where a step stands: the piece it was cut from, and the other step of its piece (sent_type and the step of its kind). */
+function placeView(d) {
+  const nodes = S.episode?.nodes || [];
+  const me = nodes.find((n) => n.id === d.id);
+  const up = me && nodes.find((n) => n.id === me.parent);
+  if (!me) return null;
+  const type = up?.skill === TYPER && me.skill !== TYPER ? up : null;
+  const next = me.skill === TYPER ? stepsOf(me.id).find((k) => k.skill !== TYPER) : null;
+  const from = type ? nodes.find((n) => n.id === type.parent) : me.skill === TYPER ? up : null;
+  const link = (text, id) => h('button', { class: 'ap-link', text, onclick: () => selectNode(id) });
+  const parts = [
+    from ? link(`${t('apFrom')}${from.text ? ` “${from.text}”` : ''}`, from.id) : null,
+    type ? link(t('apTypedBy', { type: type.summary || '' }), type.id) : null,
+    next ? link(t('apTypeOf', { skill: next.skill }), next.id) : null,
+  ].filter(Boolean);
+  return parts.length ? h('div', { class: 'ap-place' }, parts) : null;
+}
+
+function outlineView() {
+  const lines = outline();
+  if (!lines.length) return null;
+  return h('div', { class: 'ap-outline' }, h('div', { class: 'ap-label', text: t('apOutline') }),
+    h('ol', {}, lines.map(({ step, type, depth }) => h('li', { style: `padding-left:${6 + depth * 16}px`, 'data-step': step.id,
+      'aria-selected': String(S.node === step.id || S.node === type?.id), class: step.status, onclick: () => selectNode(step.id) },
+      h('span', { class: `ap-mark${step.status === 'ok' && !step.confirmed ? ' wait' : ''}`, text: mark(step) }),
+      step.edge || type?.edge ? h('span', { class: 'edge', text: String(type?.edge || step.edge) }) : null,
+      h('span', { class: 'ap-piece', text: (type || step).text ? `“${(type || step).text}”` : depth ? '' : t('apWholeSentence') }),
+      h('span', { class: `badge ${step.kind}`, text: kindOf(step, type) }),
+      step.status === 'ok' && step.skill !== TYPER && step.summary ? h('span', { class: 'ap-sum', text: step.summary }) : null))),
+    h('div', { class: 'note', text: t('apOutlineHelp') }));
 }
 
 function editBox(d) {
@@ -209,20 +274,22 @@ function stepCard(d, main) {
   return h('div', { class: 'ap-card' },
     h('div', { class: 'ap-head' }, h('span', { class: `badge ${d.kind}`, text: d.skill }), h('span', { class: 'note', text: t(`apKind.${d.kind}`) }),
       h('span', { class: 'grow' }), h('span', { class: 'note', text: t('apStep', { k: k || 1 }) })),
-    pieceView(d),
+    pieceView(d), placeView(d),
     h('div', { class: 'ap-label', text: t('apDecides') }),
     h('div', { class: 'ap-help', text: help === `apHelp.${d.skill}` ? d.skill : help }),
     skillView(d),
     d.status === 'error' ? h('div', { class: 'card err' }, t('apError', { e: d.error || '' }), h('div', { class: 'note', text: t('apErrorHelp') })) : null,
     d.status === 'ok' ? [
       h('div', { class: 'ap-label', text: t('apAnswer') }),
-      d.human ? h('div', { class: 'note', text: t('apHuman') }) : null,
+      d.human && !d.loaded && !d.origin ? h('div', { class: 'note', text: t('apHuman') }) : null,
       h('pre', { class: 'block ap-answer', text: penman || jsonText(d.output) }),
       askedView(d), lookedView(d), handsOn(d),
     ] : null,
+    d.status === 'pending' ? h('div', { class: 'note', text: t('apNotRun') }) : null,
+    itemDone() ? h('div', { class: 'ok ap-done', text: t('apDoneNote') }) : null,
     ui.editing ? editBox(d) : ui.hinting ? hintBox(d) : h('div', { class: 'ap-actions' },
-      model ? h('button', { class: 'btn ap-open-hint', disabled: S.running > 0, text: t('apHint'), onclick: () => { ui.hinting = true; render(); } }, h('kbd', { text: 'Tab' })) : null,
-      h('button', { class: 'btn ap-open-edit', disabled: S.running > 0, text: t('apEdit'), onclick: () => { ui.editing = true; render(); } }),
+      model && d.status !== 'pending' ? h('button', { class: 'btn ap-open-hint', disabled: S.running > 0, text: t('apHint'), onclick: () => { ui.hinting = true; render(); } }, h('kbd', { text: 'Tab' })) : null,
+      d.status !== 'pending' ? h('button', { class: 'btn ap-open-edit', disabled: S.running > 0, text: t('apEdit'), onclick: () => { ui.editing = true; render(); } }) : null,
       h('span', { class: 'grow' }),
       main ? h('button', { class: 'btn primary ap-main', text: main.text, onclick: main.run }, h('kbd', { text: 'Enter' })) : null));
 }
@@ -278,10 +345,16 @@ async function drawGraph(el) {
     if (S.mode !== 'apprentice') return;
   }
   const g = ui.graph.g;
-  if (!g.nodes.length) { clear(el); return; }
-  clear(el, h('div', { class: 'ap-label', text: t(S.wave === DOCUMENT_WAVE ? 'apDocSoFar' : 'apSoFar') }),
+  const tabs = h('div', { class: 'seg ap-view' }, ['drawing', 'text'].map((v) => h('button', { 'aria-pressed': String(ui.view === v),
+    text: t(v === 'drawing' ? 'apViewDrawing' : 'apViewText'), onclick: () => { ui.view = v; ui.drawn = ''; render(); } })));
+  const head = h('div', { class: 'row' }, h('div', { class: 'ap-label grow', text: t(S.wave === DOCUMENT_WAVE ? 'apDocSoFar' : 'apSoFar') }), tabs);
+  if (!g.nodes.length) { clear(el, head, h('div', { class: 'note', text: t('apEmptyGraph') })); return; }
+  // a node of the drawing shows the step that wrote it (the sentence wave's steps)
+  const pick = (v) => { const n = g.nodes.find((x) => x.var === v); if (n?.node && S.wave === SENTENCE_WAVE) selectNode(n.node).catch(() => {}); };
+  clear(el, head,
     S.wave === DOCUMENT_WAVE ? relationsBlock(g) : null,
-    graphPanel(g, { onPick: () => {}, docRelations: false, help: '' }));
+    ui.view === 'text' ? h('pre', { class: 'block ap-umr', text: `${g.penman || ''}${g.document ? `\n\n${g.document}` : ''}` })
+      : graphPanel(g, { onPick: pick, docRelations: false, help: '' }));
 }
 
 function draw() {
@@ -293,23 +366,29 @@ function draw() {
   }
   if (el.dataset.view !== 'apprentice') {
     el.dataset.view = 'apprentice';
-    clear(el, h('div', { class: 'ap' }, h('div', { class: 'ap-header' }), h('div', { class: 'ap-step' }), h('div', { class: 'ap-graph' })));
+    clear(el, h('div', { class: 'ap' }, h('div', { class: 'ap-header' }),
+      h('div', { class: 'ap-cols' }, h('div', { class: 'ap-graph' }), h('div', { class: 'ap-side' }, h('div', { class: 'ap-tree' }), h('div', { class: 'ap-step' })))));
     el.querySelector('.ap-graph').addEventListener('click', (e) => { if (e.target.closest('.graph-tools')) ui.drawn = ''; }, true);
     ui.drawn = '';
   }
-  // the step waiting to be checked is the one on screen
+  // a step that has just come to wait for its check is put on screen; after that, whatever is clicked stays
   const first = waiting();
-  if (first && S.node !== first.id && !S.running) { selectNode(first.id); return; }
+  const follow = `${S.skillset}|${S.doc}|${S.wave}|${S.item}|${first?.id || ''}`;
+  if (!S.running && ui.follow !== follow) {
+    ui.follow = follow;
+    if (first && S.node !== first.id) { selectNode(first.id); return; }
+  }
   const d = S.detail && S.episode?.nodes.some((n) => n.id === S.detail.id) ? S.detail : null;
   if (ui.node !== `${S.wave}|${S.item}|${d?.id}`) Object.assign(ui, { node: `${S.wave}|${S.item}|${d?.id}`, editing: false, hinting: false });
   // drawn again only when something it shows changed, so that what is being typed stays
   const sig = JSON.stringify([S.skillset, S.doc, S.wave, S.item, d?.id, d?.status, d?.confirmed, d?.human, S.running > 0, [...S.live.keys()],
-    S.graphStamp, S.episode?.error, S.episode?.nodes.length, ui.editing, ui.hinting, getLang()]);
+    S.graphStamp, S.episode?.error, S.episode?.nodes.map((n) => `${n.status}${n.confirmed ? 1 : 0}`).join(), ui.editing, ui.hinting, ui.view, getLang()]);
   if (sig === ui.drawn) return;
   ui.drawn = sig;
   clear(el.querySelector('.ap-header'), header());
   const main = primary();
-  clear(el.querySelector('.ap-step'), S.running > 0 ? workingCard() : first && d?.id === first.id ? stepCard(d, main) : restCard(main));
+  clear(el.querySelector('.ap-tree'), outlineView());
+  clear(el.querySelector('.ap-step'), S.running > 0 ? workingCard() : d && !S.episode?.error ? stepCard(d, main) : restCard(main));
   drawGraph(el.querySelector('.ap-graph'));
 }
 
@@ -318,8 +397,8 @@ onRender(draw);
 document.addEventListener('keydown', (e) => {
   if (S.mode !== 'apprentice' || (e.key !== 'Enter' && e.key !== 'Tab') || e.shiftKey || !freeKey(e) || S.running > 0) return;
   if (e.key === 'Tab') {
-    const first = waiting();
-    if (!first || first.kind === 'rule' || ui.editing) return;
+    const now = (S.episode?.nodes || []).find((n) => n.id === S.node);
+    if (!now || now.kind === 'rule' || now.status === 'pending' || ui.editing) return;
     e.preventDefault();
     ui.hinting = true;
     render();

@@ -13,8 +13,10 @@
  *   5. A sentence can be generated again; Enter goes to the next sentence and counts it as checked.
  *   6. No step id is on screen, and the manual mode still has every step.
  * Apprentice:
- *   7. Nothing is generated: one step at a time, each with what it decides and its answer; Enter
- *      confirms and runs the next; a step can be corrected by hand or run again with a hint.
+ *   7. Nothing is generated: the graph (drawing or UMR text) on one side; on the other how the
+ *      sentence is cut piece by piece, and one step with what it decides and its answer; Enter
+ *      confirms and runs the next; any step, of a finished sentence too, can be opened, corrected
+ *      by hand or run again with a hint.
  *   8. When a sentence's steps are done the next sentence is offered, then the document wave.
  *
  * Models are stand-ins (_skillparse-mocks.js); Pyodide comes from the CDN.
@@ -299,8 +301,12 @@ const check = (label, ok, extra = '') => {
   await page.waitForFunction(() => /predicate/.test(document.querySelector('.ap-head')?.textContent || ''), null, { timeout: 60000 });
   card = await page.textContent('.ap-card');
   check('Enter confirms it and runs the next step, which shows what it looked up and what it hands on',
-    /查 PropBank/.test(card) && /它查了什么/.test(card) && /它交给下一步的/.test(card), card.slice(0, 200));
-  check('the graph so far is under the step', !!(await page.$('.ap-graph .graph-panel')));
+    /查 PropBank/.test(card) && /它查了什么/.test(card) && /它把这一块再分成/.test(card), card.slice(0, 200));
+  check('the graph so far is beside the step, as a drawing', !!(await page.$('.ap-cols .ap-graph .graph-panel')) && !!(await page.$('.ap-cols .ap-side .ap-card')));
+  let lines = await page.$$eval('.ap-outline li', (e) => e.map((x) => `${x.getAttribute('aria-selected')}:${x.textContent}`));
+  check('how the sentence is cut is listed: the whole sentence, and under it the pieces it was cut into, with their kinds',
+    lines.length >= 2 && /^true:●.*predicate/.test(lines[0]) && lines.slice(1).every((l) => /^false:○\w+/.test(l)), lines.join(' | '));
+  check('the step says where its piece comes from: its kind was decided by sent_type', /类型由 sent_type 判定：predicate/.test(await page.textContent('.ap-place')));
 
   await page.click('.ap-open-edit');
   const json = JSON.parse(await page.inputValue('.ap-edit'));
@@ -331,6 +337,22 @@ const check = (label, ok, extra = '') => {
     await settled();
   }
   check('when the steps of a sentence are done, the next sentence is offered', /下一句/.test(await page.textContent('.ap-main')), await page.textContent('.ap-card'));
+  // a finished sentence is not only to be looked at: any step of it opens, from the outline or from the drawing
+  lines = await page.$$eval('.ap-outline li', (e) => e.map((x) => x.textContent));
+  await page.click('.ap-outline li >> nth=1');
+  await page.waitForFunction(() => document.querySelector('.ap-outline li:nth-child(2)')?.getAttribute('aria-selected') === 'true');
+  await settled();
+  check('a step of a finished sentence opens from the outline, with its answer, and can still be corrected or run again with a hint',
+    lines.every((l) => /^✓/.test(l)) && !!(await page.$('.ap-answer')) && !!(await page.$('.ap-open-edit')) && /做完了/.test(await page.textContent('.ap-done'))
+      && /下一句/.test(await page.textContent('.ap-main')), lines.join(' | '));
+  await page.click('.ap-graph .graph-svg .g-node >> nth=0');
+  await settled();
+  check('a node of the drawing opens the step that wrote it', (await page.getAttribute('.ap-outline li >> nth=0', 'aria-selected')) === 'true', await page.textContent('.ap-head'));
+  await page.click('.ap-view button >> nth=1');
+  await page.waitForSelector('.ap-umr');
+  check('the graph can be read as UMR text instead', /\(s1x \/ 是-01/.test(await page.textContent('.ap-umr')) && !(await page.$('.ap-graph .graph-panel')), await page.textContent('.ap-umr'));
+  await page.click('.ap-view button >> nth=0');
+  await page.waitForSelector('.ap-graph .graph-panel');
   await page.click('.ap-main');
   await settled();
   for (let k = 0; k < 12; k++) {
