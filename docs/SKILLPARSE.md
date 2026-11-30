@@ -535,7 +535,8 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 4. **模型的看法**：`user_panel` 的 `compare_annotations`（`panel_start(name, i, pair=[a, b])`，输入里的 `annotations`、`differences` 来自 `iaa.CURRENT.prompt`），回答 `differences`（每处 `{about, a, b, prefer: A | B | either | neither, why}`）和 `summary`。只显示，不改任何东西。
 5. **手动改**：切到专家模式改这一句。审定界面记着每句取来时的文本（`taken[i].mark`），再看到时不一样了就标成「手动改过」。
 6. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、每句取自谁），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。
-7. 取下来的标注、每句的决定、模型的看法存在 `localStorage`（`skillparse_moderation`，按文档名）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
+7. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、找标注、合并前都会先调；没有写权限或仓库是空的就报错说明）。
+8. 取下来的标注、每句的决定、模型的看法存在 `localStorage`（`skillparse_moderation`，按文档名）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
 
 ## 15. 网站更新之后页面起不来（`boot-check.js`）
 

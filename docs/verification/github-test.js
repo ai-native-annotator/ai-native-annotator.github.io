@@ -68,8 +68,9 @@ function fakeGitHub() {
     if ((x = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) return repo.branches[x[1]] ? json(200, { object: { sha: head(m[1], x[1]) } }) : json(404, { message: 'Not Found' });
     if (rest === '/git/refs' && req.method() === 'POST') {
       if (!writes) return json(403, { message: 'Resource not accessible' });
-      const from = Object.keys(repos['acme/corpus'].branches).find((b) => head('acme/corpus', b) === body.sha) ? 'main' : null;
-      repo.branches[body.ref.replace('refs/heads/', '')] = JSON.parse(JSON.stringify((from ? repos['acme/corpus'] : repo).branches.main));
+      const up = repos['acme/corpus'];
+      const from = Object.keys(up.branches).find((b) => head('acme/corpus', b) === body.sha);
+      repo.branches[body.ref.replace('refs/heads/', '')] = JSON.parse(JSON.stringify(from ? up.branches[from] : repo.branches.main));
       return json(201, { ref: body.ref });
     }
     if ((x = /^\/contents\/(.+)$/.exec(rest))) {
@@ -317,6 +318,26 @@ function fakeGitHub() {
     hub.pulls[0].state === 'closed' && hub.pulls[1].state === 'closed' && !hub.pulls[0].merged
       && hub.comments.length === 2 && hub.comments.every((c) => /#3/.test(c.body)), JSON.stringify(hub.comments));
   await page.click('#modal-close');
+
+  // a base branch the repository does not have is made, from the default branch
+  await mode('manual');
+  await page.click('#btn-github');
+  await page.click('#menu-github [data-github="submit"]');
+  await page.waitForSelector('#modal .gh-submit-go');
+  await page.fill('#modal .gh-branch', 'adjudicated');
+  await page.click('#modal .gh-submit-go');
+  await page.waitForSelector('#modal .gh-done a', { timeout: 30000 });
+  const made = await page.textContent('#modal .gh-done');
+  check('a base branch that does not exist is made from the default branch, and the pull request goes to it',
+    /没有分支 adjudicated/.test(made) && hub.repos['acme/corpus'].branches.adjudicated?.['README.md'] === '# corpus\n'
+      && hub.pulls[hub.pulls.length - 1].base === 'adjudicated' && hub.pulls[hub.pulls.length - 1].branch === 'annotate/mona/docs-turtle', made);
+  await page.click('#modal-close');
+  await page.evaluate(() => {             // back to the branch the moderation is of
+    const all = JSON.parse(localStorage.getItem('skillparse_github_docs'));
+    all['turtle.moderated'].base = 'main';
+    localStorage.setItem('skillparse_github_docs', JSON.stringify(all));
+  });
+  await mode('moderate');
 
   // the page loaded again: what was fetched and decided is still there
   await page.waitForTimeout(2500);        // the work is kept a moment after the last change

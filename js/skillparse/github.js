@@ -115,17 +115,34 @@ async function commitFile(where, { branch, from, path, text, message }) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * The base branch's head, the branch made first when the repository does not have it: from the
+ * default branch, so that annotations can be collected on a branch of their own (`annotations`,
+ * `adjudicated`) without anybody making it by hand. Returns {sha, created}.
+ */
+export async function ensureBranch(src, base, info = null) {
+  const sha = await headSha(src, base);
+  if (sha) return { sha, created: false };
+  const repo = info || await repoInfo(src);
+  const from = repo.default_branch === base ? null : await headSha(src, repo.default_branch);
+  if (!from) throw new Error(`GitHub: ${src.owner}/${src.repo} has no branch ${base}, and no default branch to make it from (an empty repository?)`);
+  if (repo.permissions && !repo.permissions.push) throw new Error(`GitHub: ${src.owner}/${src.repo} has no branch ${base}, and this token may not create it`);
+  await gh(`/repos/${src.owner}/${src.repo}/git/refs`, { method: 'POST', body: { ref: `refs/heads/${base}`, sha: from } });
+  return { sha: from, created: true };
+}
+
+/**
  * An annotation submitted: the .umr written to the annotator's branch `annotate/<login>/<file>`
  * (in the repository itself with write access, else in their fork) and a pull request to the base
  * branch opened, or the one already open for that branch updated. onStep(text) says how far it is.
- * Returns {url, number, branch, updated}.
+ * A base branch the repository does not have is made first (ensureBranch).
+ * Returns {url, number, branch, updated, madeBase}.
  */
 export async function submitAnnotation(src, text, { title, note = '', onStep = () => {} } = {}) {
   const user = await whoami();
   const info = await repoInfo(src);
   const base = src.base || info.default_branch;
-  const from = await headSha(src, base);
-  if (!from) throw new Error(`GitHub: no branch ${base} in ${src.owner}/${src.repo}`);
+  const made = await ensureBranch(src, base, info);
+  const from = made.sha;
   let where = src;
   if (!info.permissions?.push) {
     onStep('fork');
@@ -140,12 +157,12 @@ export async function submitAnnotation(src, text, { title, note = '', onStep = (
   onStep('pull');
   const head = `${where.owner}:${branch}`;
   const open = await gh(`/repos/${src.owner}/${src.repo}/pulls?state=open&head=${encodeURIComponent(head)}&base=${encodeURIComponent(base)}`);
-  if (open.length) return { url: open[0].html_url, number: open[0].number, branch, updated: true };
+  if (open.length) return { url: open[0].html_url, number: open[0].number, branch, updated: true, madeBase: made.created ? base : '' };
   const pr = await gh(`/repos/${src.owner}/${src.repo}/pulls`, { method: 'POST', body: {
     title: title || `Annotation of ${path} by ${user.login}`, head: where.owner === src.owner ? branch : head, base,
     body: `${note ? note + '\n\n' : ''}UMR annotation of \`${path}\`, made with the SkillParse workbench.\n\n<!-- ${MARK} path="${path}" -->`,
   } });
-  return { url: pr.html_url, number: pr.number, branch, updated: false };
+  return { url: pr.html_url, number: pr.number, branch, updated: false, madeBase: made.created ? base : '' };
 }
 
 /**
@@ -181,7 +198,7 @@ export async function annotationPulls(src) {
 export async function mergeModerated(src, text, { title, body, others = [], closeOthers = true, onStep = () => {} } = {}) {
   const info = await repoInfo(src);
   const base = src.base || info.default_branch;
-  const from = await headSha(src, base);
+  const from = (await ensureBranch(src, base, info)).sha;
   const path = umrPath(src.path);
   const branch = `adjudicate/${slug(src.path)}-${new Date().toISOString().replace(/[-:]|\..*$/g, '').replace('T', '-')}`;
   onStep('commit');

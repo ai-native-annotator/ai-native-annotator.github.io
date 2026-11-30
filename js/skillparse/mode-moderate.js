@@ -20,7 +20,7 @@ import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem, sentenceGra
 import { py, loadPackages } from './py.js';
 import { lineDiff } from './diff.js';
 import { importDocument, openImported } from './dialogs.js';
-import { annotationPulls, fileText, docSource, umrPath, mergeModerated } from './github.js';
+import { annotationPulls, fileText, docSource, umrPath, mergeModerated, ensureBranch } from './github.js';
 import { needToken, sourceFields } from './github-ui.js';
 import { readJson, writeJson } from './local.js';
 import { setMode } from './modes.js';
@@ -111,6 +111,8 @@ async function find(fields) {
   render();
   try {
     ui.src = await fields.read();
+    // a branch to moderate into that is not there yet is made (from the default branch)
+    if ((await ensureBranch(ui.src, ui.src.base)).created) toast(t('ghMadeBranch', { base: ui.src.base }), 8000);
     ui.pulls = (await annotationPulls(ui.src)).map((p) => ({ ...p, picked: true }));
   } catch (e) { ui.err = e.message; ui.pulls = null; }
   ui.busy = '';

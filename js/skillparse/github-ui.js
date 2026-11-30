@@ -21,7 +21,7 @@ addStrings({
   ghSubmitTitle: '提交标注（pull request）', ghSubmitTo: '提交到 {repo}（{base}）：{path}', ghSubmitAs: '以 {login} 的名义，分支 annotate/{login}/…；没有这个仓库的写权限时先 fork。再次提交会更新同一个 pull request。',
   ghUnfinished: '还有 {n} 句没有图：照样可以提交，那几句是空的。', ghNote: '给审定人的话（可不写）', ghSubmitGo: '提交，开 pull request', ghPath: '文件路径（.txt 或 .umr）',
   ghStep: { fork: '正在 fork 仓库…', commit: '正在写入分支…', pull: '正在开 pull request…', merge: '正在合并…', close: '正在关闭各位标注者的 pull request…' },
-  ghSubmitted: '已提交：pull request #{n}', ghUpdated: '已更新 pull request #{n}', ghView: '在 GitHub 上看',
+  ghMadeBranch: '仓库里原来没有分支 {base}，已从默认分支建好。', ghSubmitted: '已提交：pull request #{n}', ghUpdated: '已更新 pull request #{n}', ghView: '在 GitHub 上看',
 }, {
   github: 'GitHub ▾', githubOpen: 'Open a file from GitHub…', githubSubmit: 'Submit my annotation (pull request)…',
   githubToken: 'GitHub token', githubTokenNote: 'Kept in this browser only and sent only to api.github.com. A fine-grained token for the one repository is best: Contents read and write, Pull requests read and write (without write access the repository is forked to your account first, which needs a token that may create forks).',
@@ -32,7 +32,7 @@ addStrings({
   ghSubmitTitle: 'Submit the annotation (pull request)', ghSubmitTo: 'To {repo} ({base}): {path}', ghSubmitAs: 'As {login}, on the branch annotate/{login}/…; without write access to the repository it is forked first. Submitting again updates the same pull request.',
   ghUnfinished: '{n} sentences have no graph yet: it can be submitted as it is, with those empty.', ghNote: 'A note for the moderator (optional)', ghSubmitGo: 'Submit: open the pull request', ghPath: 'File path (.txt or .umr)',
   ghStep: { fork: 'Forking the repository …', commit: 'Writing to the branch …', pull: 'Opening the pull request …', merge: 'Merging …', close: 'Closing the annotators\' pull requests …' },
-  ghSubmitted: 'Submitted: pull request #{n}', ghUpdated: 'Pull request #{n} updated', ghView: 'See it on GitHub',
+  ghMadeBranch: 'The repository had no branch {base}: it was made from the default branch.', ghSubmitted: 'Submitted: pull request #{n}', ghUpdated: 'Pull request #{n} updated', ghView: 'See it on GitHub',
 });
 
 const LAST = 'skillparse_github_last';
@@ -148,7 +148,8 @@ export async function openSubmit() {
       const r = await submitAnnotation(src, u.text, { note: note.value.trim(), onStep: (k) => { done.textContent = t(`ghStep.${k}`); } });
       docSource(S.doc, src);
       clear(done, h('strong', { text: t(r.updated ? 'ghUpdated' : 'ghSubmitted', { n: r.number }) }), ' ',
-        h('a', { href: r.url, target: '_blank', rel: 'noopener', text: t('ghView') }));
+        h('a', { href: r.url, target: '_blank', rel: 'noopener', text: t('ghView') }),
+        r.madeBase ? h('div', { class: 'note gh-made', text: t('ghMadeBranch', { base: r.madeBase }) }) : null);
       toast(t(r.updated ? 'ghUpdated' : 'ghSubmitted', { n: r.number }));
     } catch (e) { err.textContent = e.message; done.textContent = ''; }
     go.disabled = false;
