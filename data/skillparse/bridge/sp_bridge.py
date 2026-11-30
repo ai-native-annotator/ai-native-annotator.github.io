@@ -1046,8 +1046,8 @@ class RegistryEngine:
             out = []
             for x, part in zip(self.doc.sents, self._assembled()):
                 align = ", ".join("%s %s" % va for va in part["align"] if va[1] != "0-0")
-                out.append("### Sentence %d\n\n%s\n\nTokens: %s\n\n```\n%s\n```\n\nAlignment: %s"
-                           % (x.index, x.text, numbered(x), part["graph"], align or "(none)"))
+                out.append("### Sentence %d\n\n%s\n\nTokens: %s\n\n```\n%s\n```\n\nAlignment: %s\n\nDocument level:\n\n```\n%s\n```"
+                           % (x.index, x.text, numbered(x), part["graph"], align or "(none)", part["document"] or "(none)"))
             return "\n\n".join(out)
 
 
@@ -1463,17 +1463,95 @@ class RegistryEngine:
         self._check_emit(skill, out)
         return work, align, g, out
 
+    # a change of the document-level annotation (a relation between nodes, of this sentence or across
+    # sentences) is not the review skill's, which changes one sentence's graph: the page does it
+    DOC_OPS = ("add_doc_relation", "delete_doc_relation", "set_doc_relation")
+
+    def _doc_change(self, i, c, dry=False):
+        """One change of the document-level relations, asked for with sentence i: {op, group, source,
+        relation, target}, source and target variables (of any sentences) or constants (author,
+        document-creation-time, root). A relation between two sentences is kept with the later
+        one, whichever sentence the change names. Returns {"ok", "why", "sentence"}."""
+        op = c.get("op")
+        group = str(c.get("group") or "").strip().lstrip(":")
+        src, tgt = str(c.get("source") or "").strip(), str(c.get("target") or "").strip()
+        rel = str(c.get("relation") or "").strip().lstrip(":")
+        named = [int(m.group(1)) for m in (re.match(r"s(\d+)[A-Za-z]", x) for x in (src, tgt)) if m]
+        j = max([int(i) + 1] + named) - 1
+        try:
+            if not src or not tgt:
+                raise StepError("a document-level relation needs a source and a target")
+            if j >= len(self.doc.sents):
+                raise StepError("there is no sentence %d" % (j + 1))
+            if op == "add_doc_relation":
+                if group not in ("temporal", "modal", "coref"):
+                    raise StepError("group is temporal, modal or coref")
+                if not rel:
+                    raise StepError("a relation needs its label (relation)")
+                refs = self.node_refs(j)
+                for x in (src, tgt):
+                    if re.fullmatch(r"s\d+[A-Za-z]\w*", x) and x not in refs:
+                        raise StepError("%s is not a node of the graphs" % x)
+                if not dry:
+                    self.add_doc_relation(j, group, src, rel, tgt)
+            else:
+                rows = [r for r in self.graph(j)["doc"] if r["a"] == src and r["b"] == tgt and (not group or r["group"] == group)]
+                if op == "delete_doc_relation" and rel and any(r["rel"] == rel for r in rows):
+                    rows = [r for r in rows if r["rel"] == rel]
+                if not rows:
+                    raise StepError("sentence %d has no document-level relation from %s to %s" % (j + 1, src, tgt))
+                if not rows[0].get("origin"):
+                    raise StepError("this relation is written from the event's modal strength: change its modstr")
+                if op == "set_doc_relation" and not rel:
+                    raise StepError("set_doc_relation needs the new label (relation)")
+                if not dry:
+                    self.change_doc_relation(j, rows[0]["origin"], None if op == "delete_doc_relation" else rel)
+        except StepError as e:
+            return {"ok": False, "why": str(e), "sentence": j + 1}
+        return {"ok": True, "sentence": j + 1}
+
+    def _with_doc_changes(self, i, changes, graph_changes, dry):
+        """`changes` with the document-level ones taken out and done (or tried, dry) by the page:
+        graph_changes(the rest) gives the review skill's result, into whose `applied` theirs go, in
+        the order the changes were given."""
+        changes = [c for c in changes or [] if isinstance(c, dict)]
+        rest = [c for c in changes if c.get("op") not in self.DOC_OPS]
+        if len(rest) == len(changes):
+            return graph_changes(rest)
+        res = graph_changes(rest) if rest or dry else {"applied": [], "problems": [], "kept": 0, "changed": [],
+                                                       "doc_followed": {"changed": 0, "dropped": 0}, "graph": None}
+        of_graph = iter(res.get("applied") or [])
+        applied = []
+        for c in changes:
+            if c.get("op") in self.DOC_OPS:
+                applied.append(self._doc_change(i, c, dry))
+                if not applied[-1]["ok"]:
+                    res.setdefault("problems", []).append("%s: %s" % (c.get("op"), applied[-1]["why"]))
+            else:
+                applied.append(next(of_graph, {"ok": False, "why": "not tried"}))
+        res["applied"] = applied
+        if not dry and not any(a.get("ok") for a in applied):
+            raise StepError("no change could be applied: " + "; ".join(res.get("problems") or []))
+        return res
+
     def preview_changes(self, i, changes, name="local_change"):
         """What the changes would do, without doing it: the review skill on the current graph, and
         the graph with the changes marked (added, deleted, changed) for the penman text and the
-        drawing."""
-        work, align, g, out = self._apply_rule(int(i), changes, name)
-        marks = out.get("marks") or {}
-        return {"applied": out.get("applied") or [], "problems": out.get("problems") or [], "marks": marks,
-                "lines": marked_penman(work, out["graph"], marks), "graph": marked_graph(g, out, marks),
-                "after": out["graph"]}
+        drawing. A change of a document-level relation is only checked."""
+        def graph_changes(rest):
+            work, align, g, out = self._apply_rule(int(i), rest, name)
+            marks = out.get("marks") or {}
+            return {"applied": out.get("applied") or [], "problems": out.get("problems") or [], "marks": marks,
+                    "lines": marked_penman(work, out["graph"], marks), "graph": marked_graph(g, out, marks),
+                    "after": out["graph"]}
+        return self._with_doc_changes(i, changes, graph_changes, dry=True)
 
     def apply_changes(self, i, changes, name="local_change"):
+        """The changes a person picked: the ones of the sentence's graph (_apply_graph_changes), and
+        the ones of the document-level relations (_doc_change), which may be across sentences."""
+        return self._with_doc_changes(i, changes, lambda rest: self._apply_graph_changes(i, rest, name), dry=False)
+
+    def _apply_graph_changes(self, i, changes, name="local_change"):
         """The changes a person picked: the review skill (apply_change) makes the new graph, and the
         sentence's steps are made again from it as a .umr is loaded (down to the stop leaves). A
         step the changes did not touch is kept as it was (its prompt, answers, confirmation, and a

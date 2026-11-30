@@ -165,6 +165,9 @@ export function changeLine(c) {
     case 'add_relation': return `+ ${c.source} :${String(c.role || '').replace(/^:/, '')} ${c.target}`;
     case 'delete_relation': return `− ${c.source} :${String(c.role || '').replace(/^:/, '')} ${c.target}`;
     case 'set_attribute': return c.value == null || c.value === '' ? `− ${c.var} :${c.attribute}` : `${c.var} :${c.attribute} ${c.value}`;
+    case 'add_doc_relation': return `+ ${c.group || ''}: (${c.source} :${String(c.relation || '').replace(/^:/, '')} ${c.target})`;
+    case 'delete_doc_relation': return `− ${c.group || ''}: (${c.source} ${c.relation ? `:${String(c.relation).replace(/^:/, '')} ` : '… '}${c.target})`;
+    case 'set_doc_relation': return `${c.group || ''}: (${c.source} → :${String(c.relation || '').replace(/^:/, '')} ${c.target})`;
     default: return JSON.stringify(c);
   }
 }

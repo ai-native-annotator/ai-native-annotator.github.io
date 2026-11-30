@@ -264,6 +264,24 @@ const check = (label, ok, extra = '') => {
     await py('reset', { w: 'sentence', i: 0, nid: ep.nodes[ep.nodes.length - 1].id });
     if (!(await py('items', { w: 'sentence' }))[0].status.startsWith('pending')) throw new Error('sentence 1 should have a step to do');
   });
+  // the chat is given the document-level annotation too, and its changes may be of it: a relation
+  // between nodes of two sentences is added (kept with the later sentence), relabelled, removed
+  const across = await page.evaluate(async () => {
+    const { py } = await import('./js/skillparse/py.js');
+    const doc = async (i) => (await py('graph', { i })).document;
+    const given = (await py('panel_start', { name: 'global_change', i: 0, comment: 'x' })).input;
+    const add = await py('apply_changes', { i: 0, name: 'global_change', changes: [
+      { sentence: 1, op: 'add_doc_relation', group: 'temporal', source: 's1x', relation: 'depends-on', target: 's4x' },
+      { sentence: 1, op: 'add_doc_relation', group: 'coref', source: 's1zz', relation: 'same-entity', target: 's4x' }] });
+    const added = await doc(3);
+    await py('apply_changes', { i: 3, name: 'global_change', changes: [{ op: 'set_doc_relation', source: 's1x', target: 's4x', relation: 'before' }] });
+    const set = await doc(3);
+    await py('apply_changes', { i: 3, name: 'global_change', changes: [{ op: 'delete_doc_relation', source: 's1x', target: 's4x' }] });
+    return { given: /Document level:[\s\S]*:temporal/.test(given), add: add.applied, added, set, gone: await doc(3) };
+  });
+  check('a change proposed in the chat may be of the document-level relations, across sentences: added to the later sentence, relabelled, removed; a node that does not exist is refused',
+    across.given && across.add[0].ok && across.add[0].sentence === 4 && !across.add[1].ok && /s1zz/.test(across.add[1].why)
+      && /\(s1x :depends-on s4x\)/.test(across.added) && /\(s1x :before s4x\)/.test(across.set) && !/s1x :\S+ s4x/.test(across.gone), JSON.stringify(across).slice(0, 500));
   await page.click('.fx-sentences li >> nth=1');
   await page.waitForFunction(() => /第 2 句/.test(document.querySelector('.fx-title')?.textContent || ''));
   await page.waitForSelector('.fx-rel-add summary');

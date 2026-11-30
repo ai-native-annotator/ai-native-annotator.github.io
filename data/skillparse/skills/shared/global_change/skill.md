@@ -10,8 +10,10 @@ each sentence's graph), picks the ones to keep, and a rule applies them.
 ## What you are given (under Input)
 
 - **Every sentence of the document**: its number, its text, its tokens with their numbers (spans
-  are first and last token number, counted in that sentence), its graph in penman, and the
-  alignment of its variables. A variable starts with `s` and its sentence's number (`s3x2` is a
+  are first and last token number, counted in that sentence), its graph in penman, the
+  alignment of its variables, and its **document-level annotation** (`:temporal`, `:modal`,
+  `:coref`: relations between nodes of this sentence, or between a node of this sentence and a
+  node of an earlier one, or a constant: `document-creation-time`, `author`, `root`). A variable starts with `s` and its sentence's number (`s3x2` is a
   node of sentence 3).
 - **The sentence on screen**: the number of the sentence the person is looking at.
 - **The person's comment.** It may name things by words, by variables, or by sentence numbers.
@@ -43,6 +45,17 @@ about one sentence's graph; the same correction in five sentences is five groups
 | `set_attribute` | `var`, `attribute`, `value` | adds, changes or (with `value` null) deletes an attribute: `aspect`, `modstr`, `polarity`, `refer-number`, `refer-person`, `mode`, `quant`, `op1`, … |
 | `set_span` | `var`, `span` (`[first, last]`, or `null`) | the words the node is aligned to change: a node that stands for several words (a compound verb, a multi-word expression) gets the span of all of them |
 | `merge_nodes` | `var`, `into`, `concept` (optional) | two nodes that are one concept become one: `var` goes into `into`, which takes its edges and attributes, is aligned to the words of both, and gets the new `concept` when one is given (`sovg'a` + `qil` → `sovg'a-qil`) |
+
+**The document-level annotation is changed too, and across sentences.** A temporal, modal or
+coreference relation, also between nodes of two different sentences, is not an edge of a sentence
+graph (`add_relation` is only for those): it is one of these, with `sentence` the later of the two
+sentences (where the relation is kept):
+
+| op | fields | what it does |
+|---|---|---|
+| `add_doc_relation` | `group` (`temporal`, `modal` or `coref`), `source`, `relation`, `target` | a new document-level relation `(source :relation target)`: `source` and `target` are variables of any sentences' graphs, or `document-creation-time`, `author`, `root`; `relation` is `before`, `after`, `depends-on`, `contained`, `overlap`, `same-entity`, `same-event`, `subset-of`, `full-affirmative`, … |
+| `delete_doc_relation` | `source`, `target` (and `group`, `relation` when several fit) | the relation goes |
+| `set_doc_relation` | `source`, `target`, `relation` (and `group`) | the relation's label changes |
 
 - **Every place**, when the comment is about the whole document: go through all the sentences and
   change each place it applies to, so that nothing is left annotated the old way.
