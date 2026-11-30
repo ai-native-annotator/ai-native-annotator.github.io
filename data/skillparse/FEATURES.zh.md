@@ -113,7 +113,7 @@
 ## 9. 设置（⚙）
 
 分五块，每块都能折叠：
-- **API key**：OpenRouter、Anthropic、OpenAI、TypeSafe（Jev），只存在这个浏览器里。
+- **API key**：OpenRouter、Anthropic、OpenAI、TypeSafe（Jev），只存在这个浏览器里。下面两个选项决定 Anthropic 的模型、OpenAI 的模型各走哪里：自动（有自家 key 就直连，否则或直连被拒时经 OpenRouter）、只用自家 key 直连、只经 OpenRouter。OpenAI 直连用的是 `/v1/responses` 接口。
 - **GitHub**：GitHub token（见 0.5），同样只存在这个浏览器里。
 - **模型**：这里不用选，模型在顶栏选。按填了哪些 key 自动决定走哪个服务：有 Anthropic / OpenAI 自己的 key 就直连，没有就经 OpenRouter；这里能看到各项现在用的模型、走哪里，以及哪些模型现在能用。
 - **Jev**：经 TypeSafe 直连还是经 OpenRouter。

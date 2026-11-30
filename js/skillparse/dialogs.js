@@ -2,7 +2,7 @@
 
 import { h, clear, openModal, closeModal, toast, download } from './ui.js';
 import { S, SKILLSETS, assembled, loadDocs, open, forgetChanges } from './core.js';
-import { settings, saveSettings, keys, saveKey, ROLES, KEY_NAMES, MODEL_CHOICES, JEV_VIA, currentChoice, route } from './models.js';
+import { settings, saveSettings, keys, saveKey, ROLES, KEY_NAMES, MODEL_CHOICES, JEV_VIA, VIA, currentChoice, route } from './models.js';
 import { bundle } from './store.js';
 import { putImport, dropWork, workKey } from './save.js';
 import { py } from './py.js';
@@ -20,6 +20,9 @@ export function openSettings() {
   const keyInputs = KEY_NAMES.map((p) => [p, h('input', { type: 'password', value: k[p] || '', autocomplete: 'off', id: `key-${p}`,
     placeholder: { openrouter: 'sk-or-…', anthropic: 'sk-ant-…', openai: 'sk-…', typesafe: 'ts-…' }[p] })]);
   const typed = () => Object.fromEntries(keyInputs.map(([p, inp]) => [p, inp.value.trim()]));
+  // each maker's models: through its own key, through OpenRouter, or whichever the keys allow
+  const viaPicks = Object.keys(cfg.via).map((m) => [m, h('select', { id: `via-${m}` }, VIA.map((v) => h('option', { value: v, text: t(`viaHow.${v}`), selected: cfg.via[m] === v })))]);
+  const viaTyped = () => Object.fromEntries(viaPicks.map(([m, sel]) => [m, sel.value]));
   const models = h('div', { class: 'settings-models' });
   const jevVia = h('div', { class: 'row', role: 'radiogroup' }, Object.keys(JEV_VIA).map((v) => h('label', { class: 'row' },
     h('input', { type: 'radio', name: 'jev-via', value: v, checked: cfg.jev.via === v }), h('span', { text: t(`jevVia.${v}`) }))));
@@ -31,7 +34,7 @@ export function openSettings() {
   function show() {
     const ks = typed();
     const how = (id) => {
-      const r = route(id, ks);
+      const r = route(id, ks, viaTyped());
       return r ? `${r.model} · ${t(`via.${r.provider}`)}` : t('needsKey');
     };
     clear(models,
@@ -39,18 +42,19 @@ export function openSettings() {
       h('table', { class: 'legend settings-roles' }, h('tbody', {}, Object.keys(ROLES).map((r) => {
         const c = currentChoice(r);
         return h('tr', {}, h('td', { text: t(`roleNames.${r}`) }), h('td', {}, h('strong', { text: c?.label || '—' })),
-          h('td', { class: route(c?.id, ks) ? 'note' : 'warn', text: c ? how(c.id) : '' }));
+          h('td', { class: route(c?.id, ks, viaTyped()) ? 'note' : 'warn', text: c ? how(c.id) : '' }));
       }))),
       h('details', {}, h('summary', { text: t('modelsAll') }),
         h('table', { class: 'legend' }, h('tbody', {}, MODEL_CHOICES.map((c) => h('tr', {},
           h('td', { text: c.maker === 'openai' ? 'OpenAI' : 'Anthropic' }), h('td', { text: c.label }),
-          h('td', { class: route(c.id, ks) ? 'note' : 'warn', text: how(c.id) })))))));
+          h('td', { class: route(c.id, ks, viaTyped()) ? 'note' : 'warn', text: how(c.id) })))))));
     const via = jevVia.querySelector('input:checked')?.value || 'openrouter';
     jevNote.textContent = ks[JEV_VIA[via].key] ? t('jevUses', { model: JEV_VIA[via].model, key: t(`keyNames.${JEV_VIA[via].key}`) })
       : t('jevNoKey', { key: t(`keyNames.${JEV_VIA[via].key}`) });
     jevNote.className = ks[JEV_VIA[via].key] ? 'note' : 'warn';
   }
   keyInputs.forEach(([, inp]) => inp.addEventListener('input', show));
+  viaPicks.forEach(([, sel]) => sel.addEventListener('change', show));
   jevVia.addEventListener('change', show);
   show();
 
@@ -59,7 +63,10 @@ export function openSettings() {
   const body = h('div', { style: 'display:grid;gap:10px' },
     part(t('keys'),
       h('div', { class: 'form-grid', style: 'grid-template-columns:max-content 1fr' },
-        keyInputs.map(([p, inp]) => [h('label', { for: inp.id, text: t(`keyNames.${p}`) }), inp]))),
+        keyInputs.map(([p, inp]) => [h('label', { for: inp.id, text: t(`keyNames.${p}`) }), inp])),
+      h('div', { class: 'form-grid settings-via', style: 'grid-template-columns:max-content 1fr' },
+        viaPicks.map(([m, sel]) => [h('label', { for: sel.id, text: t(`viaOf.${m}`) }), sel])),
+      h('div', { class: 'note', text: t('viaNote') })),
     part('GitHub',
       h('div', { class: 'form-grid', style: 'grid-template-columns:max-content 1fr' }, h('label', { for: github.id, text: t('githubToken') }), github),
       h('div', { class: 'note', text: t('githubTokenNote') })),
@@ -72,6 +79,7 @@ export function openSettings() {
       saveSettings({
         roles: cfg.roles,
         jev: { ...cfg.jev, via: jevVia.querySelector('input:checked')?.value || 'openrouter' },
+        via: viaTyped(),
         concurrency: Math.max(1, Number(conc.value) || 6),
       });
       closeModal();

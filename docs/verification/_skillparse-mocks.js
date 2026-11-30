@@ -212,5 +212,17 @@ module.exports = function mocks() {
     return use('final_result', emitFor(body.tools.find((x) => x.name === 'final_result').input_schema));
   }
 
-  return { calls, anth, systemone, chat, anthropic };
+  /** OpenAI's own API, /v1/responses: one lookup when the skill has search_guidelines, then final_result. */
+  const oa = { bodies: [] };
+  async function openaiResponses(route) {
+    const body = JSON.parse(route.request().postData());
+    oa.bodies.push({ url: route.request().url(), model: body.model, tool_choice: body.tool_choice, previous: body.previous_response_id || '',
+      tools: body.tools.map((x) => `${x.type}:${x.name}`), input: body.input });
+    const call = (name, args) => route.fulfill({ json: { id: `resp_${oa.bodies.length}`, status: 'completed',
+      output: [{ type: 'reasoning', id: 'rs_1', summary: [] }, { type: 'function_call', call_id: `call_${oa.bodies.length}`, name, arguments: JSON.stringify(args) }] } });
+    if (!body.previous_response_id && body.tools.some((x) => x.name === 'search_guidelines')) return call('search_guidelines', { keywords: ['aspect'] });
+    return call('final_result', emitFor(body.tools.find((x) => x.name === 'final_result').parameters));
+  }
+
+  return { calls, anth, oa, systemone, chat, anthropic, openaiResponses };
 };

@@ -112,6 +112,8 @@ Annotations live in a GitHub repository, and moderation is done entirely with gi
 
 ## 9. Settings (⚙)
 
+Under the API keys, two choices say which way Anthropic's models and OpenAI's models go: automatic (direct with the maker's own key, else, or when the direct call is refused, through OpenRouter), direct only, or OpenRouter only. Direct OpenAI calls use `/v1/responses`.
+
 The GitHub token (see 0.5) is here too, kept in this browser only.
 
 Four parts, each of which folds:

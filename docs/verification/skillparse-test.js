@@ -37,7 +37,7 @@ const check = (label, ok, extra = '') => {
   console.log(`  ${ok ? '✓' : '✖'} ${label}${extra ? '\n      ' + extra : ''}`);
 };
 
-const { calls, anth, systemone, chat, anthropic } = require('./_skillparse-mocks.js')();
+const { calls, anth, oa, systemone, chat, anthropic, openaiResponses } = require('./_skillparse-mocks.js')();
 
 const statusIs = (page, re, timeout = 120000) =>
   page.waitForFunction((src) => new RegExp(src).test(document.getElementById('status').textContent), re.source, { timeout });
@@ -335,6 +335,40 @@ async function stepThrough(page, max = 80) {
   check('GPT-6.1 Sol has no Anthropic name, so it goes through OpenRouter', sol.length > 0
     && sol.every((b) => b.model === 'openai/gpt-6.1-sol' && b.tool_choice === 'required'),
   JSON.stringify(sol[0]) || `${await page.textContent('#status')} · ${await page.evaluate(() => localStorage.getItem('skillparse_settings_v4'))}`);
+  // an OpenAI key, and Settings saying which way OpenAI's models go: its own API (/v1/responses,
+  // where its reasoning models take function tools), or OpenRouter although the key is there
+  await page.route('https://api.openai.com/v1/responses', openaiResponses);
+  const viaSet = async (how) => {
+    await page.click('#btn-settings');
+    await page.fill('#key-openai', 'test-openai-key');
+    await page.selectOption('#via-openai', how);
+    const shown = await page.textContent('#modal .settings-roles');
+    await page.click('#modal button:text-is("保存")');
+    return shown;
+  };
+  const viaShown = await viaSet('direct');
+  let nOr = (calls.bodies || []).length;
+  await page.click('#output .review-card button:text-is("↻ 重跑这一步")');
+  await settled(page);
+  const direct = oa.bodies.slice();
+  check('OpenAI models set to go direct: the OpenAI key on /v1/responses, flat function tools, a lookup and then the answer in the same response chain; nothing through OpenRouter',
+    direct.length === 2 && direct.every((b) => /\/v1\/responses$/.test(b.url) && b.model === 'gpt-6.1-sol' && b.tools.includes('function:final_result'))
+      && direct[0].tool_choice === 'required' && !direct[0].previous && direct[1].previous === 'resp_1' && direct[1].input[0]?.type === 'function_call_output'
+      && direct[1].input[0].call_id === 'call_1' && (calls.bodies || []).length === nOr && /OpenAI 直连/.test(viaShown)
+      && (await page.textContent('#output')).includes('这一步由 gpt-6.1-sol 生成'), `${JSON.stringify(direct).slice(0, 400)} · ${await page.textContent('#status')}`);
+  await viaSet('openrouter');
+  nOr = (calls.bodies || []).length;
+  await page.click('#output .review-card button:text-is("↻ 重跑这一步")');
+  await settled(page);
+  check('OpenAI models set to go through OpenRouter: OpenRouter, although the OpenAI key is there',
+    oa.bodies.length === 2 && (calls.bodies || []).slice(nOr).length > 0 && (calls.bodies || []).slice(nOr).every((b) => b.model === 'openai/gpt-6.1-sol'));
+  await viaSet('auto');
+  await page.unroute('https://api.openai.com/v1/responses');
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('annotator_secrets') || '{}');
+    delete s.apiKeys.openai;
+    localStorage.setItem('annotator_secrets', JSON.stringify(s));
+  });
   // an OpenAI key whose direct calls cannot get through (a blocked network): the same model goes
   // through OpenRouter, and keeps going there for the rest of the visit
   const errsBefore = errs.length;

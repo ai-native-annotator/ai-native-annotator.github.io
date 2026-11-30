@@ -10,8 +10,11 @@
  *   llm({role, system, instructions, input, tools, callTool, schema}) -> the final_result object
  *
  * Which model a role runs is chosen in the toolbar (a MODEL_CHOICES id); which service it goes
- * through follows the keys filled in: the model's own provider directly (Anthropic, OpenAI) when
- * that key is there, else OpenRouter. Jev goes through TypeSafe or OpenRouter, as Settings say.
+ * through is a setting per maker (settings().via): "auto" follows the keys filled in (the model's
+ * own provider directly when that key is there, else OpenRouter, and OpenRouter again when the
+ * direct call is refused), "direct" is the maker's own API only, "openrouter" OpenRouter only.
+ * OpenAI's own API is called on /v1/responses (its reasoning models take function tools only
+ * there). Jev goes through TypeSafe or OpenRouter, as Settings say.
  * Keys are kept in localStorage (`annotator_secrets`).
  * Calls go from the browser straight to the provider.
  */
@@ -56,11 +59,15 @@ export const DEFAULT_CHOICE = { haiku: 'haiku', generate: 'sol', reflect: 'sonne
 // later calls go through OpenRouter instead
 const unreachable = new Set();
 
-export function route(id, k = keys()) {
+/** How a maker's models may be reached: as the keys allow, its own API only, or OpenRouter only. */
+export const VIA = ['auto', 'direct', 'openrouter'];
+
+export function route(id, k = keys(), via = settings().via) {
   const c = MODEL_CHOICES.find((x) => x.id === id);
   if (!c) return null;
-  const direct = unreachable.has(c.maker) && k.openrouter ? null : c.maker;
-  const provider = [direct, 'openrouter'].find((p) => p && c[p] && k[p]);
+  const how = via?.[c.maker] || 'auto';
+  const direct = how === 'openrouter' || (how === 'auto' && unreachable.has(c.maker) && k.openrouter) ? null : c.maker;
+  const provider = [direct, how === 'direct' ? null : 'openrouter'].find((p) => p && c[p] && k[p]);
   return provider ? { provider, model: c[provider] } : null;
 }
 
@@ -104,6 +111,8 @@ const DEFAULTS = {
   roles: { haiku: { choice: 'haiku' }, generate: { choice: 'sol' }, reflect: { choice: 'sonnet' } },
   // rsi-batch/run_tests.sh: JEV_URL=https://openrouter.ai/api/v1/systemone JEV_MODEL=typesafe/jev-1.13
   jev: { via: 'openrouter', batch: 40 },
+  // each maker's models: 'auto' | 'direct' | 'openrouter' (route)
+  via: { anthropic: 'auto', openai: 'auto' },
   concurrency: 6,
 };
 
@@ -115,7 +124,8 @@ export function settings() {
     roles[r] = MODEL_CHOICES.some((c) => c.id === choice) ? { choice } : dflt;
   }
   const via = JEV_VIA[s.jev?.via] ? s.jev.via : DEFAULTS.jev.via;
-  return { roles, jev: { ...DEFAULTS.jev, via }, concurrency: s.concurrency || DEFAULTS.concurrency };
+  const makers = Object.fromEntries(Object.keys(DEFAULTS.via).map((m) => [m, VIA.includes(s.via?.[m]) ? s.via[m] : 'auto']));
+  return { roles, jev: { ...DEFAULTS.jev, via }, via: makers, concurrency: s.concurrency || DEFAULTS.concurrency };
 }
 
 export function saveSettings(next) {
@@ -177,17 +187,18 @@ export async function llm({ role = 'reflect', system = '', instructions, input =
   const picked = currentChoice(settings().roles[role] ? role : 'haiku');
   const cfg = picked && route(picked.id);
   if (!cfg) {
-    throw new Error(`No key reaches ${picked?.label || role}: add ${picked?.maker === 'openai' ? 'an OpenAI' : 'an Anthropic'} or an OpenRouter key in Settings (⚙).`);
+    const how = settings().via[picked?.maker] || 'auto';
+    const maker = picked?.maker === 'openai' ? 'an OpenAI' : 'an Anthropic';
+    throw new Error(`No key reaches ${picked?.label || role}: add ${how === 'openrouter' ? 'an OpenRouter' : how === 'direct' ? maker : `${maker} or an OpenRouter`} key in Settings (⚙), or change how its models are reached there.`);
   }
   const final = { name: 'final_result', description: 'Return the final answer. Call this exactly once, at the end.',
     parameters: schema };
   const all = [...tools, final];
   const run = (c) => {
     const key = keys()[c.provider];
-    if (c.provider === 'openai' || c.provider === 'openrouter') {
-      const url = c.provider === 'openai' ? 'https://api.openai.com/v1/chat/completions'
-        : 'https://openrouter.ai/api/v1/chat/completions';
-      return openaiLoop({ cfg: c, key, url, system, instructions, input, all, callTool, maxTurns, signal });
+    if (c.provider === 'openai') return responsesLoop({ cfg: c, key, system, instructions, input, all, callTool, maxTurns, signal });
+    if (c.provider === 'openrouter') {
+      return openaiLoop({ cfg: c, key, url: 'https://openrouter.ai/api/v1/chat/completions', system, instructions, input, all, callTool, maxTurns, signal });
     }
     return anthropicLoop({ cfg: c, key, system, instructions, input, all, callTool, maxTurns, signal });
   };
@@ -197,7 +208,7 @@ export async function llm({ role = 'reflect', system = '', instructions, input =
     // the maker's own API refused the key, the model or the request (400: a model that does not
     // take function tools on that endpoint), or the request never got there: the same model
     // through OpenRouter, when there is an OpenRouter key
-    const viaOr = cfg.provider !== 'openrouter' && keys().openrouter && picked.openrouter
+    const viaOr = cfg.provider !== 'openrouter' && settings().via[picked.maker] === 'auto' && keys().openrouter && picked.openrouter
       && ([400, 401, 403, 404].includes(err?.status) || /did not reach the server/.test(err?.message || ''));
     if (!viaOr || err?.name === 'AbortError') throw err;
     if (/did not reach the server/.test(err?.message || '')) unreachable.add(cfg.provider);
@@ -271,7 +282,7 @@ async function openaiLoop({ cfg, key, url, system, instructions, input, all, cal
       tools: all.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
       tool_choice: free ? 'auto' : last ? { type: 'function', function: { name: 'final_result' } } : 'required',
     };
-    const data = await withRetry(() => post(url, headers, body, signal, cfg.provider === 'openai' ? 'OpenAI' : 'OpenRouter'));
+    const data = await withRetry(() => post(url, headers, body, signal, 'OpenRouter'));
     const choice = data.choices?.[0];
     const msg = choice?.message;
     if (!msg) throw new Error(`${cfg.model} returned no message.`);
@@ -293,6 +304,42 @@ async function openaiLoop({ cfg, key, url, system, instructions, input, all, cal
       try { args = JSON.parse(c.function.arguments || '{}'); } catch { /* keep {} */ }
       const out = callTool ? await callTool(c.function.name, args) : `no tool ${c.function.name}`;
       messages.push({ role: 'tool', tool_call_id: c.id, content: String(out).slice(0, 20000) });
+    }
+  }
+  throw new Error('No final answer after the tool turns.');
+}
+
+/**
+ * The same loop on OpenAI's own API, /v1/responses: function tools are flat ({type, name,
+ * description, parameters}), a tool call is an output item {type: 'function_call', call_id, name,
+ * arguments}, and its result goes back as {type: 'function_call_output', call_id, output} in the
+ * next request, which continues the response before it (previous_response_id), so the model's
+ * reasoning is kept between the turns.
+ */
+async function responsesLoop({ cfg, key, system, instructions, input, all, callTool, maxTurns, signal }) {
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${key}` };
+  const tools = all.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters }));
+  let next = [{ role: 'user', content: input ? `${instructions}\n\n${input}` : instructions }];
+  let previous = null;
+  for (let turn = 0; turn < maxTurns; turn++) {
+    const last = turn === maxTurns - 1;
+    const body = { model: cfg.model, input: next, tools, tool_choice: last ? { type: 'function', name: 'final_result' } : 'required',
+      ...(system ? { instructions: system } : {}), ...(previous ? { previous_response_id: previous } : {}) };
+    const data = await withRetry(() => post('https://api.openai.com/v1/responses', headers, body, signal, 'OpenAI'));
+    if (data.status === 'failed' || data.error) throw new Error(`OpenAI: ${data.error?.message || 'the response failed'}`);
+    const items = data.output || [];
+    if (items.some((x) => x.type === 'message' && (x.content || []).some((c) => c.type === 'refusal'))) throw new Error(`${cfg.model} declined this step.`);
+    const calls = items.filter((x) => x.type === 'function_call');
+    const fin = calls.find((c) => c.name === 'final_result');
+    if (fin) return JSON.parse(fin.arguments || '{}');
+    if (!calls.length) throw new Error('The model answered without calling final_result.');
+    previous = data.id;
+    next = [];
+    for (const c of calls) {
+      let args = {};
+      try { args = JSON.parse(c.arguments || '{}'); } catch { /* keep {} */ }
+      const out = callTool ? await callTool(c.name, args) : `no tool ${c.name}`;
+      next.push({ type: 'function_call_output', call_id: c.call_id, output: String(out).slice(0, 20000) });
     }
   }
   throw new Error('No final answer after the tool turns.');
