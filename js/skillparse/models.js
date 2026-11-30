@@ -318,7 +318,10 @@ async function openaiLoop({ cfg, key, url, system, instructions, input, all, cal
  */
 async function responsesLoop({ cfg, key, system, instructions, input, all, callTool, maxTurns, signal }) {
   const headers = { 'content-type': 'application/json', authorization: `Bearer ${key}` };
-  const tools = all.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters }));
+  // strict: false: on this endpoint a function's schema is strict unless said otherwise, and a strict schema must
+  // close every object (additionalProperties: false, every property required), which the skills' emit shapes
+  // (list[dict], dict) do not; without it the request is refused before the model is asked
+  const tools = all.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
   let next = [{ role: 'user', content: input ? `${instructions}\n\n${input}` : instructions }];
   let previous = null;
   for (let turn = 0; turn < maxTurns; turn++) {

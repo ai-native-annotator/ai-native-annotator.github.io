@@ -277,11 +277,19 @@ const check = (label, ok, extra = '') => {
     await py('apply_changes', { i: 3, name: 'global_change', changes: [{ op: 'set_doc_relation', source: 's1x', target: 's4x', relation: 'before' }] });
     const set = await doc(3);
     await py('apply_changes', { i: 3, name: 'global_change', changes: [{ op: 'delete_doc_relation', source: 's1x', target: 's4x' }] });
-    return { given: /Document level:[\s\S]*:temporal/.test(given), add: add.applied, added, set, gone: await doc(3) };
+    const pv = await py('preview_changes', { i: 3, name: 'global_change', changes: [
+      { op: 'add_doc_relation', group: 'temporal', source: 's2x', relation: 'after', target: 's4x' },
+      { op: 'delete_doc_relation', source: 'document-creation-time', target: 's4x' }] });
+    const marks = (pv.doc_lines || []).flat().filter((x) => x.m).map((x) => `${x.m}:${x.t}`);
+    return { given: /Document level:[\s\S]*:temporal/.test(given), add: add.applied, added, set, gone: await doc(3), marks,
+      text: (pv.doc_lines || []).map((l) => l.map((x) => x.t).join('')).join('\n') };
   });
   check('a change proposed in the chat may be of the document-level relations, across sentences: added to the later sentence, relabelled, removed; a node that does not exist is refused',
     across.given && across.add[0].ok && across.add[0].sentence === 4 && !across.add[1].ok && /s1zz/.test(across.add[1].why)
       && /\(s1x :depends-on s4x\)/.test(across.added) && /\(s1x :before s4x\)/.test(across.set) && !/s1x :\S+ s4x/.test(across.gone), JSON.stringify(across).slice(0, 500));
+  check('and its preview is the sentence\'s document-level annotation with the relation added and the one removed marked',
+    across.marks.includes('add:(s2x :after s4x)') && across.marks.includes('del:(document-creation-time :before s4x)') && /^\(s4s0 \/ sentence\n {4}:temporal \(/.test(across.text) && /\)\)$/.test(across.text),
+    `${across.marks.join(' | ')}\n${across.text}`);
   await page.click('.fx-sentences li >> nth=1');
   await page.waitForFunction(() => /第 2 句/.test(document.querySelector('.fx-title')?.textContent || ''));
   await page.waitForSelector('.fx-rel-add summary');

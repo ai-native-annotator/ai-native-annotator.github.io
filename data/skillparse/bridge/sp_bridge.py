@@ -1127,6 +1127,11 @@ class RegistryEngine:
                 retry = _retry_note(e, output)
                 return self._panel_request(name, i, retry)
             raise
+        for c in (changes or []):
+            if c.get("op") in self.DOC_OPS:
+                named = [int(m.group(1)) for m in (re.match(r"s(\d+)[A-Za-z]", str(c.get(k) or "")) for k in ("source", "target")) if m]
+                given = c.get("sentence") if isinstance(c.get("sentence"), int) else i + 1
+                c["sentence"] = min(max([given] + named), len(self.doc.sents))
         run["output"], run["model"] = output, model
         res = {"done": True, "skill": name, "output": output, "prompt": run["prompt"], "tool_calls": run["tool_calls"],
                "model": model}
@@ -1544,7 +1549,42 @@ class RegistryEngine:
             return {"applied": out.get("applied") or [], "problems": out.get("problems") or [], "marks": marks,
                     "lines": marked_penman(work, out["graph"], marks), "graph": marked_graph(g, out, marks),
                     "after": out["graph"]}
-        return self._with_doc_changes(i, changes, graph_changes, dry=True)
+        res = self._with_doc_changes(i, changes, graph_changes, dry=True)
+        res["doc_lines"] = self._marked_document(int(i), [c for c, a in zip([c for c in changes or [] if isinstance(c, dict)], res["applied"])
+                                                           if c.get("op") in self.DOC_OPS and a.get("ok") and a.get("sentence") == int(i) + 1])
+        return res
+
+    def _marked_document(self, i, changes):
+        """Sentence i's document-level annotation as it would be after these changes of it, each
+        line a list of {t, m}: a relation added (m "add"), removed ("del"), relabelled ("chg").
+        None when there is no such change."""
+        if not changes:
+            return None
+        rows = [[r["group"], r["a"], r["rel"], r["b"], ""] for r in self.graph(i)["doc"]]
+        for c in changes:
+            group = str(c.get("group") or "").strip().lstrip(":")
+            src, tgt = str(c.get("source") or "").strip(), str(c.get("target") or "").strip()
+            rel = str(c.get("relation") or "").strip().lstrip(":")
+            if c["op"] == "add_doc_relation":
+                rows.append([group, src, rel, tgt, "add"])
+                continue
+            fit = [r for r in rows if r[1] == src and r[3] == tgt and (not group or r[0] == group) and r[4] != "add"]
+            if c["op"] == "delete_doc_relation" and rel and any(r[2] == rel for r in fit):
+                fit = [r for r in fit if r[2] == rel]
+            if fit:
+                fit[0][4] = "del" if c["op"] == "delete_doc_relation" else "chg"
+                if c["op"] == "set_doc_relation":
+                    fit[0][2] = rel
+        lines = [[{"t": "(s%ds0 / sentence" % (i + 1)}]]
+        for group in ("temporal", "modal", "coref"):
+            mine = [r for r in rows if r[0] == group]
+            for k, r in enumerate(mine):
+                head = "    :%s (" % group
+                lines.append([{"t": head if k == 0 else " " * len(head)}, {"t": "(%s :%s %s)" % (r[1], r[2], r[3]), **({"m": r[4]} if r[4] else {})}])
+            if mine:
+                lines[-1].append({"t": ")"})
+        lines[-1].append({"t": ")"})
+        return lines
 
     def apply_changes(self, i, changes, name="local_change"):
         """The changes a person picked: the ones of the sentence's graph (_apply_graph_changes), and

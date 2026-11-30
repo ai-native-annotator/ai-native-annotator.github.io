@@ -164,7 +164,7 @@ async function preview() {
     const pv = await py('preview_changes', { i, name: p.name, changes: idx.map((k) => p.changes[k]) });
     if (ui.previewed !== made) return;
     pv.applied.forEach((a, n) => p.results.set(idx[n], a));
-    S.preview = { key: panelKey(i), lines: pv.lines, graph: pv.graph, n: idx.length, stamp: Date.now() };
+    S.preview = { key: panelKey(i), lines: pv.lines, graph: pv.graph, docLines: pv.doc_lines || null, n: idx.length, stamp: Date.now() };
   } catch (err) {
     idx.forEach((k) => p.results.set(k, { ok: false, why: err.message }));
     if (S.preview?.key === panelKey(i)) S.preview = null;
@@ -462,9 +462,11 @@ function sentenceView(g, i) {
   const shown = pv ? pv.graph : g;
   // the sentence's UMR as the file has it: its graph (with a proposal's changes in color), then its
   // document-level annotation as written, variables and all (the same relations are below, in words)
-  const lines = pv ? pv.lines.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))))
-    : [g.penman || ''];
-  const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}` }, lines, h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` }));
+  const marked = (list) => list.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
+  const lines = pv ? marked(pv.lines) : [g.penman || ''];
+  // a proposal's changes of the document-level relations are in color too
+  const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', marked(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
+  const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}` }, lines, docText);
   // what is open stays open from sentence to sentence (the drawing starts closed)
   const fold = (name, summary, body) => {
     const d = h('details', { class: `fx-${name}`, open: ui.open[name] }, h('summary', { text: summary }), body);
