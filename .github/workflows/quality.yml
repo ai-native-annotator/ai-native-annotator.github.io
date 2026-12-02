@@ -32,7 +32,9 @@ jobs:
       - run: npm run check
 
   browser-verification:
-    runs-on: ubuntu-latest
+    # not ubuntu-latest: the Playwright this project pins cannot install its browser on a release
+    # newer than it knows (on Ubuntu 26.04 the job failed before any check ran)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
