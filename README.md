@@ -27,10 +27,18 @@ The deployed site has no build step. Node is used only for development checks:
 
 ```bash
 npm install
-npm run check                 # Node tests, lint, type-check, formatting
+python3 -m pip install pyyaml numpy   # what the page's Python needs when its tests run it outside the browser
+npm run check                 # Node and Python tests, lint, type-check, formatting
 npx playwright install chromium
 npm run test:browser          # starts the local server and runs the browser verification
+npm run lists                 # after adding, moving or deleting a file under js/ or data/skillparse/
 ```
+
+`npm test` checks the structure as well as the behaviour: every imported name exists, the folders
+of `js/` keep to their layers, Chinese and English have the same strings, the page calls only
+Python methods the bridge lists, and the two generated lists (`data/skillparse/MANIFEST.json`, the
+modules in `index.html`) are current. The page's Python has its own tests (`test/python/`), run
+without a browser or a model.
 
 Run one browser check with `npm run test:browser -- skillparse-test.js`, and a few steps against
 the real models with `OPENROUTER_KEY=… npm run test:live` (it costs a few cents). The page loads Pyodide
@@ -40,7 +48,7 @@ from a CDN, so the browser checks need the network for that; every model is a st
 ## What it does
 
 The page runs a **SkillParseUMR registry the way `src/runner.py` runs it**, in the browser:
-the Python files run in Pyodide in a Web Worker (`data/skillparse/`, `js/skillparse/`). Only
+the Python files run in Pyodide in a Web Worker (`data/skillparse/`, `js/`). Only
 `sent_type` is `kind: jev` (rules list the options, **Jev** answers the closed questions, from
 decision-orchestration V12); every other model skill (`discourse`, `predicate`, `np_phrase`,
 `special_entity`, `document`) is `kind: agent`: its `skill.md` is the prompt and **Haiku** answers,
@@ -118,10 +126,17 @@ kept in IndexedDB in the same browser.
 
 ```
 index.html  css/skillparse.css  serve.py
-js/skillparse/     the page: core (state, running steps), the four panes, the expert and apprentice
-                   modes, models, the Python worker
+js/                the page, in layers: each folder imports only from the ones listed before it
+  infra/             the Python worker, browser storage, DOM and diff helpers
+  i18n/              the page's strings, Chinese and English
+  services/          model calls (Anthropic, OpenAI, OpenRouter, Jev), GitHub, the edited skill files
+  state/             the open document, running steps, the mode
+  components/        what every mode shows: the graph, relations, dialogs, the timer
+  modes/             raw (the four panes), expert, apprentice, moderate
+  app.js             wires the toolbar and starts the page
 data/skillparse/   what the Python runs — see its README
-  bridge/            the page's own Python: runs a registry one step at a time, loads .umr files
+  bridge/            the page's own Python, one module per job: runs a registry one step at a time,
+                     assembles graphs, applies changes, loads .umr files
   skills/            every skill: <lang>/ is a procedure (registry.yaml and its skills), shared/ what
                      several procedures use, tools/ the tools any skill may call
   engine/            the registry parser and the UMR input and output handlers
@@ -130,8 +145,8 @@ data/skillparse/   what the Python runs — see its README
   docs/              sample documents
 docs/SKILLPARSE.md   how the page calls everything (中文)
 docs/verification/   Playwright checks
-scripts/  test/      manifest and resource builders, export comparison, deploy check, test runners;
-                     Node tests
+scripts/  test/      manifest, module-list and resource builders, export comparison, deploy check,
+                     test runners; Node tests, and Python tests of the bridge (test/python/)
 ```
 
 ## Deploying

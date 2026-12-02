@@ -22,6 +22,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # the page's Python is tested outside the browser (test/python): Pyodide 0.26 is Python 3.12,
+      # and gives the page the two packages installed here
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install pyyaml numpy
       - run: npm ci
       - run: npm run check
 

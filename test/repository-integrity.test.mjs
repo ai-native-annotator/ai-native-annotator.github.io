@@ -87,6 +87,18 @@ test('index.html has unique ids and valid local scripts and stylesheets', async 
   assert.deepEqual(missing, []);
 });
 
+test('index.html asks for every module of the page at once, as scripts/build-preload.mjs writes the list', async () => {
+  // a module left out is only found when the module importing it has arrived: one more round
+  // trip to the host before the page starts
+  const { preloadLines, preloadLinesIn } = await import('../scripts/build-preload.mjs');
+  const html = await readFile(join(root, 'index.html'), 'utf8');
+  assert.deepEqual(
+    preloadLinesIn(html),
+    await preloadLines(),
+    'run: node scripts/build-preload.mjs',
+  );
+});
+
 test('the host is told not to run Jekyll over the site', async () => {
   // GitHub Pages runs Jekyll unless a `.nojekyll` file says otherwise, and Jekyll drops every
   // path whose name starts with "_": a file the page fetches would 404 on the host while every

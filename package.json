@@ -9,6 +9,7 @@
     "test:browser": "node scripts/run-verification.mjs",
     "test:live": "node scripts/run-verification.mjs live-models.js",
     "check:deploy": "node scripts/check-deploy.mjs",
+    "lists": "python3 scripts/build_manifest.py && node scripts/build-preload.mjs",
     "lint": "eslint js docs/verification scripts test",
     "typecheck": "tsc --project jsconfig.json",
     "format": "prettier --write package.json jsconfig.json eslint.config.mjs scripts test .github README.md docs/verification/README.md",

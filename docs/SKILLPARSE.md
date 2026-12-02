@@ -7,95 +7,127 @@
 ## 1. 总览
 
 ```
-浏览器页面（JS，ES modules）                      Web Worker                     外部服务
-┌──────────────────────────────┐   postMessage   ┌────────────────────────┐
-│ app.js  启动、工具栏          │ ─────────────▶ │ py-worker.js            │
-│ core.js 状态 S、运行步骤      │ ◀───────────── │  Pyodide 0.26.4 (CPython│
-│ pane-*.js 四个栏              │  {id, ok|error} │  的 WebAssembly 版)     │
-│ models.js 调模型（fetch）─────┼────────────────────────────────────────────▶ OpenRouter / Anthropic / OpenAI
-│ save.js 暂存（IndexedDB）     │                 │  sp_bridge.py  ← 唯一入口 call(method, json)
-│ store.js 改过的 skill 文件    │                 │  umr_load.py   ← 载入已有标注
-└──────────────────────────────┘                 │  SkillParseUMR 源码（/sp）│
-                                                  └────────────────────────┘
+浏览器页面（JS，ES modules）                        Web Worker                      外部服务
+┌────────────────────────────────┐  postMessage  ┌──────────────────────────┐
+│ app.js       启动、工具栏       │ ────────────▶ │ infra/py-worker.js        │
+│ modes/       四种模式的界面     │ ◀──────────── │  Pyodide 0.26.4 (CPython  │
+│ components/  各模式共用的部件   │ {id, ok|error} │  的 WebAssembly 版)       │
+│ state/       状态 S、运行步骤   │               │  bridge/sp_bridge.py      │
+│ services/    调模型、GitHub ────┼───────────────┼─────────────────────────▶ OpenRouter / Anthropic / OpenAI / GitHub
+│ i18n/        中英文字符串       │               │    ← 唯一入口 call(method, json)
+│ infra/       Worker、存储、DOM  │               │  bridge/ 其余模块、/sp 下的 skill │
+└────────────────────────────────┘               └──────────────────────────┘
 ```
 
 - **没有服务器**：页面是 GitHub Pages 上的静态文件。Python 在浏览器的 Web Worker 里运行（Pyodide），模型请求由浏览器用你填的 key 直接发给服务商。
-- **Python 在浏览器里跑流程**：`data/skillparse/skills/` 是全部 skill，统一放在一处：`skills/<语言>/` 是一套流程（`registry.yaml` 和它的 skill），`skills/shared/` 是几套流程共用的文件（某套流程自己的目录里有同路径的文件就用自己的），`skills/tools/` 是所有 skill 都能用的工具。`engine/` 是 registry 的解析和 UMR 输入输出模块。这些文件启动时写进 Pyodide 的虚拟文件系统 `/sp`（路径相同；共用文件由 `MANIFEST.json` 放进每套流程）。页面自己的 Python 只有 `data/skillparse/bridge/` 下的两个文件。
+- **Python 在浏览器里跑流程**：`data/skillparse/skills/` 是全部 skill，统一放在一处：`skills/<语言>/` 是一套流程（`registry.yaml` 和它的 skill），`skills/shared/` 是几套流程共用的文件（某套流程自己的目录里有同路径的文件就用自己的），`skills/tools/` 是所有 skill 都能用的工具。`engine/` 是 registry 的解析和 UMR 输入输出模块。这些文件启动时写进 Pyodide 的虚拟文件系统 `/sp`（路径相同；共用文件由 `MANIFEST.json` 放进每套流程）。页面自己的 Python 是 `data/skillparse/bridge/` 下的模块（见第 2 节）。
 - **一步一步来**：每一句是一个 episode，里面是一棵步骤树。每一步跑完都要人确认（或修改、带提示重跑）后，这一句才能跑下一步。
+- **JS 分层**：`js/` 下的目录是一层一层的，`infra` < `i18n` < `services` < `state` < `components` < `modes` < `app.js`，每一层只能 import 自己和它下面的层；两种模式之间不互相 import，共用的东西放在 `components/`。`test/module-structure.test.mjs` 守着这条规则。
 
 ---
 
 ## 2. 文件一览
 
+**页面（`js/`）**
+
 | 文件 | 作用 |
 |---|---|
-| `index.html` | 页面骨架：工具栏、四个栏（上下文 / Skill / 生成内容+步骤 / AI）、对话框 |
+| `index.html` | 页面骨架：工具栏、四个栏（上下文 / Skill / 生成内容+步骤 / AI）、对话框；`<head>` 里的模块清单（`modulepreload`）由 `node scripts/build-preload.mjs` 写 |
 | `css/skillparse.css` | 样式（颜色变量、深色模式、运行动画） |
-| `js/skillparse/app.js` | 启动（`boot`）、工具栏按钮接线（`wire`） |
-| `js/skillparse/core.js` | 页面状态 `S`、打开文档、运行步骤（`drive` / `runNext` / `runNextAll` / `runNode`）、确认、修改、暂存调度 |
-| `js/skillparse/py.js` | `py(method, args)`：发给 Worker、等结果 |
-| `js/skillparse/py-worker.js` | Worker：加载 Pyodide、写入文件、调 `sp_bridge.call` |
-| `js/skillparse/models.js` | 设置与 key、`llm()`（带工具的模型调用）、`jev()`（Jev 封闭问题） |
-| `js/skillparse/dialogs.js` | 设置、导入、导出、手答 Jev、询问是否恢复暂存 |
-| `js/skillparse/pane-context.js` | 左栏：wave、for_each 项、上下文窗口 |
-| `js/skillparse/pane-skills.js` | Skill 栏、skill 文件编辑器（Markdown 阅读 / 编辑原文 / 版本） |
-| `js/skillparse/pane-work.js` | 中栏：图、输出（Penman + JSON）、输入、问答、提示词、工具调用、UMR 文本；下方步骤树和运行栏 |
-| `js/skillparse/layout.js` | 四栏（上下文、Skill 栏、生成内容、AI）折叠：标题上的按钮把一栏收成带栏名的竖条，点竖条展开；开着的几栏分宽度，折叠状态存在浏览器里 |
-| `js/skillparse/pane-ai.js` · `reflect.js` | 右栏 AI，按 registry 的 `user_panel`：改这一句的图（提出改动、预览、执行），以及三种改 skill 的方式和 AI 自查 |
-| `js/skillparse/graph-view.js` | 把图画成 SVG |
-| `js/skillparse/penman-view.js` | 把一步的输出写成 Penman（`<node: …>` / `<outside: …>`）；document 一步的节点编号写成 full span 和概念，`docNodes` 列出它能指的节点 |
-| `js/skillparse/md.js` | skill.md 的 Markdown 渲染 |
-| `js/skillparse/diff.js` | 行级 diff、JSON 显示格式（`[]` 内不换行） |
-| `js/skillparse/save.js` | IndexedDB：暂存的工作、导入过的文档 |
-| `js/skillparse/store.js` | localStorage：改过的 skill 文件及其版本 |
-| `js/skillparse/i18n.js` · `ui.js` | 中英文字符串、DOM 小工具 |
-| `data/skillparse/MANIFEST.json` | Worker 要写进 `/sp` 的文件清单：`{/sp 下的路径: 存这个文件的地方}`（增删文件后 `python3 scripts/build_manifest.py` 重写） |
-| `data/skillparse/bridge/sp_bridge.py` | Python 一侧：`Session`（文档、文件）和 `RegistryEngine`（一步步跑 registry） |
-| `data/skillparse/bridge/umr_load.py` | 把已有 `.umr` 的标注拆成步骤 |
-| `data/skillparse/skills/zh` · `en` · `uz` | 各语言自己的文件：skill.md；中文另有 sent_type 的 `prompts.yaml`，乌兹别克语另有自己的 `registry.yaml`（先分词）和 `tokenizer` |
-| `data/skillparse/skills/shared/` | 各语言共用的（某语言自己的目录里有同路径的文件就用自己的）：`registry.yaml`（流程）、规则 `convert`、`apply_change`、`modal`，`local_change`、`reflect`，`sent_type` 和它用的 `jevlib.py`、`prompt_loader.py` |
-| `data/skillparse/skills/tools/` | 通用工具：`propbank.py`（`propbank_lookup`）、`search.py`（`search_annotations`、`search_guidelines`） |
-| `data/skillparse/engine/` | `registry.py`（registry 的解析和表达式）、`umrinputhandler.py`（读文档、分 token）、`umroutputhandler.py`（写 `.umr`） |
-| `data/skillparse/umr/SP_and_Discourse.csv` | UMR 的篇章关系列表（载入 `.umr` 时用来认 discourse 节点） |
-| `data/skillparse/resources/propbank/zh.json` · `en.json` | PropBank：每个 roleset 的角色和全部例子（`skills/tools/propbank.py` 读） |
-| `data/skillparse/FEATURES.zh.md` · `FEATURES.en.md` | 给用户看的功能一览：顶栏「?」按钮打开（按界面语言） |
-| `data/skillparse/resources/gold/zh/gold.json` · `gold/en/gold.json` | 金标标注，按语言分开：中文 35 篇 2,278 句（SkillParseUMR `newdata/` 31 篇 + modular-parsing `real-umr-data/chinese` 4 篇），英文 580 篇 31,147 句（SkillParseUMR `newdata/umr_en_normalized/`）；来源写在各自的 `SOURCE.md` |
-| `data/skillparse/resources/guidelines/umr_guidelines.md` | UMR 指南全文（umr4nlp/umr-guidelines `guidelines.md`，取自 SkillParseUMR 固定的副本，sha256 校验） |
-| `data/skillparse/docs/` | 两篇样例文档（只有句子） |
-| `data/skillparse/vendor/` | penman 1.3.1 |
-| `scripts/build_manifest.py` · `build_resources.py` | 重写文件清单；从上游数据重建 `resources/`（金标、指南、PropBank） |
+| `js/app.js` | 启动（`boot`）、工具栏按钮接线（`wire`） |
+| `js/infra/py.js` · `py-worker.js` | `py(method, args)`：发给 Worker、等结果；Worker 加载 Pyodide、写入文件、调 `sp_bridge.call` |
+| `js/infra/boot-check.js` | 页面没启动起来时（主机上新旧脚本混用）绕过缓存重取脚本再刷新 |
+| `js/infra/local.js` | localStorage（JSON），以及页面用到的每一个 key（`KEYS`，只在这一处写） |
+| `js/infra/db.js` | IndexedDB：暂存的工作、导入过的文档；会一直变大的东西（改过的 skill 文件的全部版本、审定中的标注）也在这里，启动时读进内存 |
+| `js/infra/dom.js` · `diff.js` | DOM 小工具（`h`、`clear`、提示、对话框）；行级 diff、JSON 显示格式（`[]` 内不换行） |
+| `js/i18n/index.js` · `zh.js` · `en.js` | `t(key)`；页面自己的中英文字符串。各模式、各部件自己的字符串在它旁边的 `strings.js` |
+| `js/services/models/` | 调模型：`settings.js`（有哪些模型、每个角色用哪个、走哪条线路、key）、`anthropic.js`、`openai.js`（OpenRouter 的 chat completions 和 OpenAI 的 `/v1/responses`）、`jev.js`、`http.js`；`index.js` 是 `llm()` 和对外的出口 |
+| `js/services/github.js` | GitHub REST：取文件、开分支、提 pull request、合并 |
+| `js/services/skill-files.js` | 这个浏览器改过的 skill 文件及其版本 |
+| `js/state/session.js` | 页面状态 `S`、`render()`、打开文档、选 wave / 句子 / 步骤、暂存调度、人工修改 |
+| `js/state/runner.js` | 运行步骤：`drive` / `runNode` / `runNext` / `runNextAll`、确认、并发槽、停止 |
+| `js/state/panel.js` · `generate.js` | 右栏的 skill（`user_panel`）；整篇、整句生成 |
+| `js/state/modes.js` | 四种模式的切换 |
+| `js/components/graph-panel.js` · `graph-view.js` | 一句的图：词、SVG、文档级关系；把图画成 SVG |
+| `js/components/penman-view.js` | 把一步的输出写成 Penman（`<node: …>` / `<outside: …>`）；document 一步的节点编号写成 full span 和概念，`docNodes` 列出它能指的节点 |
+| `js/components/relations.js` · `change-line.js` | 文档级关系的查看和修改；一条改动写成一行 |
+| `js/components/dialogs.js` · `github-ui.js` | 设置、导入、导出、询问是否恢复暂存；GitHub 菜单（打开仓库里的文件、提交标注） |
+| `js/components/layout.js` · `timer.js` · `md.js` | 四栏折叠；计时；skill.md 的 Markdown 渲染 |
+| `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（wave、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
+| `js/modes/expert/` · `apprentice/` · `moderate/` | 另外三种模式，各一个 `index.js` 和 `strings.js` |
+
+**Python 和数据（`data/skillparse/`）**
+
+| 文件 | 作用 |
+|---|---|
+| `MANIFEST.json` | Worker 要写进 `/sp` 的文件清单：`{/sp 下的路径: 存这个文件的地方}`（增删文件后 `python3 scripts/build_manifest.py` 重写） |
+| `bridge/sp_bridge.py` | 唯一入口 `call`、页面能调的方法清单（`METHODS`，其中只读的是 `READS`）、`Session`（文档、skill 文件、多人标注的比较） |
+| `bridge/registry_engine.py` | 打开的文档的引擎 `RegistryEngine`：由下面几个模块拼成一个类 |
+| `bridge/runner.py` | 一步一步跑 registry：一步怎么问、怎么答、怎么检查、确认、修改 |
+| `bridge/worktree.py` | 一个 wave 读到的东西：文档、前面的 wave 建好的树、一句的节点表 |
+| `bridge/output.py` | 步骤拼成的结果：`.umr`、一句的图（节点和边）、步骤树的文字 |
+| `bridge/kept.py` | 暂存的快照（`snapshot` / `restore`）、训练数据、导出 |
+| `bridge/tools.py` | skill 的工具：找到、描述给模型、替一步运行 |
+| `bridge/panel.py` | 右栏的 skill（`user_panel`），以及整篇一次生成后分到各句 |
+| `bridge/relations.py` | 文档级关系的手工修改，以及某一步改了之后关系跟着节点走 |
+| `bridge/changes.py` | 改图：预览（每处差别着色）、执行 |
+| `bridge/flags.py` | 专家模式「值得先看的地方」 |
+| `bridge/documents.py` · `prompts.py` · `common.py` | `/sp/docs` 下的文档；给模型的提示词和答案的 schema；路径、wave 和 skill 的名字、步骤编号 |
+| `bridge/umr_load.py` | 把已有 `.umr` 的标注拆成步骤 |
+| `bridge/iaa.py` | 多人标注的比较（AnCast++） |
+| `skills/zh` · `en` · `uz` | 各语言自己的文件：skill.md；中文另有 sent_type 的 `prompts.yaml`，乌兹别克语另有自己的 `registry.yaml`（先分词）和 `tokenizer` |
+| `skills/shared/` | 各语言共用的（某语言自己的目录里有同路径的文件就用自己的）：`registry.yaml`（流程）、规则 `convert`、`apply_change`、`modal`，`local_change`、`reflect`，`sent_type` 和它用的 `jevlib.py`、`prompt_loader.py` |
+| `skills/tools/` | 通用工具：`propbank.py`（`propbank_lookup`）、`search.py`（`search_annotations`、`search_guidelines`） |
+| `engine/` | `registry.py`（registry 的解析和表达式）、`umrinputhandler.py`（读文档、分 token）、`umroutputhandler.py`（写 `.umr`） |
+| `umr/SP_and_Discourse.csv` | UMR 的篇章关系列表（载入 `.umr` 时用来认 discourse 节点） |
+| `resources/propbank/zh.json` · `en.json` | PropBank：每个 roleset 的角色和全部例子（`skills/tools/propbank.py` 读） |
+| `FEATURES.zh.md` · `FEATURES.en.md` | 给用户看的功能一览：顶栏「?」按钮打开（按界面语言） |
+| `resources/gold/zh/gold.json` · `gold/en/gold.json` | 金标标注，按语言分开：中文 35 篇 2,278 句（SkillParseUMR `newdata/` 31 篇 + modular-parsing `real-umr-data/chinese` 4 篇），英文 580 篇 31,147 句（SkillParseUMR `newdata/umr_en_normalized/`）；来源写在各自的 `SOURCE.md` |
+| `resources/guidelines/umr_guidelines.md` | UMR 指南全文（umr4nlp/umr-guidelines `guidelines.md`，取自 SkillParseUMR 固定的副本，sha256 校验） |
+| `docs/` | 样例文档（只有句子） |
+| `vendor/` | penman 1.3.1、ancast 0.1.1 |
+
+**脚本和测试**
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/build_manifest.py` · `build-preload.mjs` · `build_resources.py` | 重写 Python 文件清单；重写 `index.html` 的模块清单；从上游数据重建 `resources/`（金标、指南、PropBank） |
+| `scripts/local_bridge.py` · `export_snapshot.py` | 不开浏览器、不调模型，在本机直接跑页面的 Python；改了拼图、载入或 bridge 之后，比较改动前后金标文档导出的结果 |
+| `test/` | `npm test`：模块结构（import 的名字都有、分层）、中英文字符串的 key 一致、页面调的 Python 方法和 `METHODS` 一致、清单是最新的；`test/python/` 是 bridge 的测试（不需要浏览器，1 秒多） |
+| `docs/verification/` | `npm run test:browser`：真实浏览器里跑（见该目录的 README） |
 
 ---
 
 ## 3. 启动
 
-`index.html` 加载 `js/skillparse/app.js`，`boot()` 依次：
+`index.html` 的 `<head>` 用 `modulepreload` 把页面的全部模块一次要来（否则浏览器要顺着 import 一层一层地找），然后加载 `js/app.js`，`boot()` 依次：
 
 1. `setLang`、`applyStatic`（界面文字）、`wire()`（按钮）、`setRestoreAsker(askRestore)`，并注册页面隐藏/离开时的 `saveNow()`。
-2. `bootPython()`（`py.js`）新建 Worker `py-worker.js`，发 `__boot`：
-   - `importScripts` 加载 `https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js`，`loadPyodide`，`loadPackage(['pyyaml'])`；
-   - 读 `data/skillparse/MANIFEST.json`，按其中的 `{路径: 文件}` 把每个文件写到 `/sp/路径`（几个路径共用的文件只取一次）；
-   - 解压 `vendor/penman-1.3.1-py3-none-any.whl` 到 `/sp/vendor`；
-   - `sys.path` 加上 `/sp/bridge`，`import sp_bridge`，调 `boot`。
+2. `bootPython()`（`infra/py.js`）新建 Worker `py-worker.js`，发 `__boot`；同时 `loadKept()`（`infra/db.js`）把 IndexedDB 里存着的 skill 文件版本、审定进度读进内存：
+   - Worker 一开始就去取 `data/skillparse/MANIFEST.json` 和其中列的每个文件（几个路径共用的文件只取一次）、`vendor/` 下的两个 wheel，**同时** `importScripts` 加载 `https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js`、`loadPyodide({packages: ['pyyaml']})`。文件和 Pyodide 一起下载，不再等 Pyodide 装好才开始取文件；
+   - 按清单的 `{路径: 文件}` 把每个文件写到 `/sp/路径`，解压 wheel 到 `/sp/vendor`；
+   - `sys.path` 加上 `/sp/bridge`，`import sp_bridge`，调 `boot`（它交回有哪几套流程：`SKILLSETS`）。
    - 进度通过 `{type: 'progress', text}` 消息显示在状态栏。
 3. 从 IndexedDB 取出这个浏览器导入过的文档（`allImports()`），逐个 `py('import_doc', {name, text, fmt})` 重新导入（Pyodide 的文件系统只在页面存在期间存在）。
 4. `loadDocs()` → `py('docs')`，填文档下拉框。
 5. 选要打开的文档：网址参数 `?skills=…&doc=…`，否则上次打开的（`lastOpen()`，localStorage `skillparse_last`），否则第一篇同语言文档。
-6. `reopen(skillset, doc)` → `core.open()`（见第 5 节）。
+6. `reopen(skillset, doc)` → `session.open()`（见第 5 节）。
 
 ---
 
 ## 4. 页面调 Python：`py()` → Worker → `call()`
 
 ```
-core.js 等  py('step', {w, i, nid})
-  → py.js   worker.postMessage({id, method: 'step', args})
-  → py-worker.js  call(method, JSON.stringify(args))
-  → sp_bridge.call  getattr(SESSION, method)(**args)
-       Session 自己有的方法直接调，其余转给当前的 RegistryEngine（Session.__getattr__）
+state/runner.js 等  py('step', {w, i, nid})
+  → infra/py.js   worker.postMessage({id, method: 'step', args})
+  → infra/py-worker.js  call(method, JSON.stringify(args))
+  → sp_bridge.call  SESSION.method(method)(**args)
+       只有 METHODS 里列着的方法能调：Session 自己有的直接调，其余是当前 RegistryEngine 的
   ← '{"ok": …}' 或 '{"error": "类型: 消息", "trace": "…"}'
   ← py() resolve(ok) 或 reject(Error(error), err.trace)
 ```
+
+**只读的调用之间，拼好的图留着。** 拼一句的图要读全文每一句（文档级关系会指到别的句子），而页面是一句一句要的（图、值得先看的地方、关系能指的节点）。`READS` 里的方法不改步骤，所以它们之间把拼好的整篇留着（`output.py`）；其余任何方法运行前先把它丢掉。40 句的文档上，`flag_counts` 从 2.5 秒降到 0.5 秒，逐句取 40 张图从 2 秒降到 0.14 秒。
 
 Worker 是单线程的，所有 `py()` 调用按顺序排队执行。模型请求不在 Worker 里发，由页面发（见第 6 节），所以多句同时跑时，Python 只处理很短的步骤。
 
@@ -146,7 +178,7 @@ Worker 是单线程的，所有 `py()` 调用按顺序排队执行。模型请�
    - 读 `/sp/docs/<doc>.umr`，判断语言；英文文档没有 `.txt` 时写一个（Words 用空格拼回），让输入模块按词切 token；
    - `RegistryEngine(skillset, registry.yaml, doc)`：`Registry.load`（`engine/registry.py`），`UMRInputHandler` 读文档（中文一字一个 token，连续的拉丁字母或数字算一个）；
    - 有 `<doc>.annotation`（以「载入已有的标注」导入的）就 `umr_load.load()`，报告放进 `loaded`。
-3. 把这个浏览器改过的 skill 文件写回 `/sp`（`store.js` 的最新版本 → `write_file`），再 `describe`。
+3. 把这个浏览器改过的 skill 文件写回 `/sp`（`services/skill-files.js` 的最新版本 → `write_file`），再 `describe`。
 4. 查 IndexedDB 有没有这篇文档 + 这套流程的暂存（`workKey = "<skillset>|<doc>"`）：有就弹「接着上次的继续？」
    - 继续：`py('restore', {state})`，回到上次的 wave 和句子；
    - 重新开始：删掉暂存；
@@ -173,7 +205,7 @@ Worker 是单线程的，所有 `py()` 调用按顺序排队执行。模型请�
 | ↻ 重新开始 | 步骤栏 | `startItem()` → `start` |
 | 停止 | 工具栏 | `stop()`：取消正在等的模型请求 |
 
-**快捷键**（`pane-work.js`；在输入框、文本框里打字时和对话框打开时不起作用）：
+**快捷键**（`modes/raw/pane-work.js`；在输入框、文本框里打字时和对话框打开时不起作用）：
 - **Enter**：有待确认的步骤，就确认并运行下一步；没有，就运行第一步 / 下一步。焦点在某个按钮或图里的框上时，Enter 照常按那个按钮。
 - **Tab**：给待确认（或出错）的步骤打开「加提示重跑」，光标直接在提示框里。Shift+Tab 照常切换焦点。
 - 提示框里：**Enter** 带提示重跑，**Shift+Enter** 换行，**Esc** 关掉；中文输入法选字时按的 Enter 不算。
@@ -222,14 +254,16 @@ py('step') ─┬─ kind: rule  → Python run(**inputs) 立即算出 → _fini
 | search_annotations 英文 | 每次 1.8–2.6 s（重新下载解析 24.7 MB） | 2.4 s → 90 ms |
 | search_guidelines | 每次约 50 ms | 40 ms → 4 ms |
 
-**`llm()` 的循环**（`models.js`）：
-- 工具列表最后加一个 `final_result`，它的参数 schema 由 emit 生成（`emitSchema`）。
+**`llm()` 的循环**（`services/models/`）：
+- 工具列表最后加一个 `final_result`，它的参数 schema 由 Python 按 skill 的 emit 生成（`bridge/prompts.py` 的 `emit_schema`），随 `{need: 'llm'}` 一起交给页面；答案回来后按同一份 emit 检查（`_check_emit`）。
 - 每一轮 `tool_choice` 要求必须调用工具，最后一轮强制调用 `final_result`；最多 10 轮。
-- OpenRouter / OpenAI：`/v1/chat/completions`，`Authorization: Bearer <key>`。
+- 走哪条线路（`settings().via`，每家模型一项）：`auto` 有这家自己的 key 就直连，否则走 OpenRouter，直连被拒（400 / 401 / 403 / 404，或请求没到）时同一个模型改走 OpenRouter；`direct` 只直连；`openrouter` 只走 OpenRouter。
+- OpenRouter：`/v1/chat/completions`，`Authorization: Bearer <key>`。
+- OpenAI 自己的 API：`/v1/responses`（它的推理模型只在这里接受 function 工具）：工具是平铺的 `{type: 'function', name, parameters, strict: false}`，工具结果以 `function_call_output` 接着上一次回答（`previous_response_id`）送回。
 - Anthropic：`/v1/messages`，`x-api-key`、`anthropic-version: 2023-06-01`、`anthropic-dangerous-direct-browser-access: true`；instructions 超过 2000 字时加 `cache_control`（提示词缓存）。
 - 429 / 5xx 会重试，最多 4 次，退避最长 15 秒。
 
-**`jev()`**（`models.js`）：
+**`jev()`**（`services/models/jev.js`）：
 - 把问题按每批 40 个，POST 到设置里选的地方：经 OpenRouter（`https://openrouter.ai/api/v1/systemone`，模型 `typesafe/jev-1.13`，默认）或 TypeSafe 直连（`https://api.typesafe.ai/v1/systemone`，`jev-1.13`），请求体 `{model, state, questions}`；
 - 每个答案标上 `by: 'jev'`，同样的 state + 问题会用缓存；
 - 有提示时，提示放进 state 的 `human提示（务必遵循）` 字段（英文 `Human hint (must be followed)`）。
@@ -399,21 +433,36 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 - 暂存的格式有版本号（`SNAPSHOT`，页面的 `WORK_VERSION`）：版本不同的暂存不恢复，打开文档时直接丢掉；
 - 按 wave 顺序重算每项的上下文和第一步输入。
 
-**其他保存在浏览器里的东西**（localStorage）：
+**其他保存在浏览器里的东西**
+
+小的在 localStorage（一共只有约 5 MB），页面用到的每个键都列在 `js/infra/local.js` 的 `KEYS` 里：
 
 | 键 | 内容 |
 |---|---|
-| `annotator_secrets` | API key |
+| `annotator_secrets` | API key、GitHub token |
 | `skillparse_settings_v4` | 模型、服务商（包括工具栏菜单的选择）、Jev 设置、并发数 |
-| `skillparse_files:<skillset>` | 改过的 skill 文件，每次保存一个版本 |
-| `skillparse_lang` | 界面语言 |
+| `skillparse_lang` · `skillparse_mode` · `skillparse_folded` | 界面语言、模式、折叠起来的栏 |
 | `skillparse_last` | 上次打开的文档 |
+| `skillparse_time` · `skillparse_reviewed` | 计时；专家模式里看过的句子 |
+| `skillparse_generate_rate` · `skillparse_last_error` | 各模型生成一句大约几秒；最近一次整篇生成失败的记录 |
+| `skillparse_github_docs` · `skillparse_github_last` | 每篇文档来自仓库的哪个文件；上次用的仓库 |
+
+会一直变大的在 IndexedDB（`js/infra/db.js`）：
+
+| 库 · 表 | 键 | 内容 |
+|---|---|---|
+| `skillparse` · `work` | `<流程>\|<文档>` | 暂存的工作（上面的快照） |
+| `skillparse` · `imports` | `<文档>` | 导入过的文档 |
+| `skillparse-kept` · `kept` | `files:<流程>` | 改过的 skill 文件，每次保存一个版本 |
+| `skillparse-kept` · `kept` | `moderation:<文档>` | 审定：取下来的每位标注者的整份标注、每句的决定、模型的看法 |
+
+`kept` 里的值页面随时要读，所以启动时读进内存（`loadKept()`），改的时候写回去。早先这两样存在 localStorage（`skillparse_files:<流程>`、`skillparse_moderation`），每次重画都要整个读出来解析一遍，而且迟早把 5 MB 占满（满了以后写不进去，也不报错）；页面启动时把它们搬到 IndexedDB，搬好后从 localStorage 删掉。
 
 这些都只在这个浏览器里，不上传。
 
 ---
 
-### 10.1 计时（`js/skillparse/timer.js`）
+### 10.1 计时（`js/components/timer.js`）
 
 工具栏右边「⏱」显示左边选中的这一句在当前这一波上花的时间。只在页面在前台时计时（`visibilityState` 是 visible，且 `document.hasFocus()`），每秒加到选中的 (wave, 句子) 上；电脑睡眠这类长间隔最多算 5 秒。按「⏱」打开菜单：每句一行，每一波一列，加合计，当前句标出来；可以清零这篇文档的计时。计时存在这个浏览器的 localStorage（`skillparse_time`：`{"<流程>|<文档>": {"<wave>": {"<句子序号>": 毫秒}}}`），每 10 秒和离开页面时写一次。
 
@@ -446,7 +495,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 - **直接改 skill**（方式 1）：
   - Skill 栏点文件 → `openEditor`：`.md` 默认显示渲染后的 Markdown，「编辑原文」是可保存的文本；
-  - 保存时 `write_file`（Python 文件先编译检查），同时在 `store.js` 记一个版本；
+  - 保存时 `write_file`（Python 文件先编译检查），同时在 `services/skill-files.js` 记一个版本；
   - 可以看版本 diff、恢复某个版本、回到原始版本（从服务器重新取）。
 - **改输出，让 AI 找原因**（方式 2）：先「✎ 直接修改」保存人工结果，再点「找出 skill 的问题」。
 - **说哪里错了，让 AI 改**（方式 3）：在右栏写一句话。
@@ -505,9 +554,9 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 ## 14. 几种模式（`modes.js`）
 
-顶栏的 `手动 | 专家 | 学徒 | 审定` 只换界面，不换数据：三种模式调的是同一批动作（`core.js`），步骤、暂存、导出都是同一份。模式记在 `localStorage`（`skillparse_mode`），地址里的 `?mode=expert` 也行。非手动模式下四栏隐藏（CSS，`body[data-mode]`），`#focus` 里画各自的界面；手动模式的代码和键盘操作不变。
+顶栏的 `手动 | 专家 | 学徒 | 审定` 只换界面，不换数据：几种模式调的是同一批动作（`js/state/`），步骤、暂存、导出都是同一份。模式记在 `localStorage`（`skillparse_mode`），地址里的 `?mode=expert` 也行。非手动模式下四栏隐藏（CSS，`body[data-mode]`），`#focus` 里画各自的界面；手动模式的代码和键盘操作不变。
 
-**专家（`mode-expert.js`）**
+**专家（`modes/expert/`）**
 
 1. 文档还没有任何图时，中间是一个按钮「▶ 生成整篇」，点了才开始 `generateDocument()`：整篇一次调用写完（不再分 3 句、10 句）；回答没写全（漏了句子，或某句载不进去）就从缺的那一句起接着问，连续两次一句都没多出来才停下，出错的原因另存一份在 `localStorage` 的 `skillparse_last_error`。每次调用跑 `user_panel` 的 `umr_generate_doc`（`panel_start(name, i, upto=…)`，输入是这几句的原文和 token、前面**所有**已有图的句子现在的图和文档级标注（`_before`：改过的也算，各放在一个代码块里，没有五句的限制）、以及这套流程 `umr_generate` 的说明 `sentence_skill`）。
 2. `distribute_generated(sentences, model)` 把回答按句分到 wave 0（载入时前面的句子按现状读，`_as_they_are`：前面某句还有没做完的一步，不妨碍后面的句子有文档级标注；手动加、改文档级关系和恢复暂存时也一样）：每句的 `umr_generate` 步骤直接取这一句的回答，`convert` 检查后照常载入 sentence、document 两波，都算已确认。分之前 `_to_later_sentence` 把涉及两句的文档级关系归到靠后的那一句。某句载不进去就停在那里（后面的句子要读它）。
@@ -519,25 +568,25 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 6. 「值得先看的地方」（`sentence_flags(i)`，列表里的数量是 `flag_counts()`）：整篇生成时模型在每句的 `doubts` 里写下最没把握的地方（`{var, note}`，存在那一句 wave 0 的 `umr_generate` 步骤上）；另外按规则查：PropBank 里没有的义项（`no-frame`）、框架里没有的编号角色（`role`）、没有 aspect 的事件、没有时间关系的事件、没对着任何字的节点、还没展开的占位，以及转换和载入时报的问题。都是按现在的图现算的，改好了就消失。
 6. 「重新生成这句」= 这一句 wave 0 的 `umr_generate` 步骤带提示重跑、`convert`、确认（`regenerateSentence`）。「确认，下一句」只是翻到下一句并记下看过（`skillparse_reviewed`）。
 
-**学徒（`mode-apprentice.js`）**
+**学徒（`modes/apprentice/`）**
 
 只用 sentence、document 两波。两栏：左边是这一句的图（`graphPanel`，或 UMR 文本 `graph(i).penman`；点节点 = 选写它的那一步），右边上面是切分大纲（`outline()`：每一块一行，放在它分出来的那一块下面；一块在底下是两步，`sent_type` 判类型、对应的 skill 写图，这里合成一行），下面是选中的那一步。刚跑完、等着确认的那一步（`episode.awaiting[0]`）会自动选中，之后点哪一步就看哪一步；任何跑过的一步都能「我来改」、加提示重跑（做完的句子、载入的文件也一样）。那一步显示：这一块原文（`input.span` 标出来）、这一步在决定什么（每个 skill 一段讲解）、skill 的全文（点开才取）、回答（Penman）、Jev 被问了什么、查了什么、交给下一步什么；下面是这一句到这一步为止的图。主按钮和回车做同一件事：没开始 → `runNext()`；等确认 → `confirmAndNext()`；这一句做完 → 下一句；最后一句做完 → 进文档级。「我来改」是 `saveOutput`，Tab 是带提示 `runNode`。
 
 **一个概念对着几个 token**：节点的对齐本来就是一段（`[首, 尾]`）。`apply_change` 有两个改动专门管这件事：`set_span`（改一个节点对着的字）和 `merge_nodes`（`var` 并进 `into`：边和属性都归 `into`，对齐取两者的并集，可以同时给新概念）。乌兹别克语的轻动词结构（名词 + `qil-` / `et-` / `ber-` / `ol-` / `bo'l-`）在 `uz/predicate`、`uz/umr_generate` 里规定写成一个节点，概念是整个复合词的词干形式，用连字符连起来（`sovg'a-qil`、`qaror-qabul-qil`），对齐盖住全部的词。
 
-**审定（`mode-moderate.js`，`github.js`，`github-ui.js`，`bridge/iaa.py`）**
+**审定（`modes/moderate/`，`services/github.js`，`components/github-ui.js`，`bridge/iaa.py`）**
 
 多人标注同一个文件，审定全程用 git。浏览器直接调 `api.github.com`，token 和别的 key 一起存在 `localStorage`（`annotator_secrets.github`），不经过任何服务器。
 
 0. **审定人找标注**：填仓库，可选文件名关键词。`annotationGroups(repo, keyword)` 按被标注的**文件**分组，不管在哪个分支：打开的 pull request（本工具开的看正文里的标记；手工开的看它改了哪些 `.umr`；用它的目标分支命名，目标是默认分支时用提交者的名字），加上各分支（最多 40 个，不含默认分支、`annotate/`、`adjudicate/`）上和默认分支不一样的 `.umr`。界面按文件列出，每份一个勾；合并总是进默认分支。同一个人往不同分支提交时，各用各的头分支（`annotate/<login>/<目标分支>/<文件>`）。
-1. **标注者**（`github-ui.js`）：`openFromGitHub()` 列出仓库某分支上的 `.txt` / `.umr`（git trees），取下来 `importDocument()`，并记下它的来源（`docSource(id)`：`{owner, repo, base, path}`，存在 `skillparse_github_docs`）。`submitAnnotation(src, text)`：有写权限就在原仓库、否则先 fork，在分支 `annotate/<login>/<文件>` 上写 `umrPath(path)`（`a.txt` → `a.umr`），向 `base` 开 pull request；这个分支已有打开的 pull request 时只更新文件。pull request 正文里带一行 `<!-- skillparse-annotation path="…" -->`，审定人靠它找（手工开的 pull request 按它改动的文件找）。
+1. **标注者**（`components/github-ui.js`）：`openFromGitHub()` 列出仓库某分支上的 `.txt` / `.umr`（git trees），取下来 `importDocument()`，并记下它的来源（`docSource(id)`：`{owner, repo, base, path}`，存在 `skillparse_github_docs`）。`submitAnnotation(src, text)`：有写权限就在原仓库、否则先 fork，在分支 `annotate/<login>/<文件>` 上写 `umrPath(path)`（`a.txt` → `a.umr`），向 `base` 开 pull request；这个分支已有打开的 pull request 时只更新文件。pull request 正文里带一行 `<!-- skillparse-annotation path="…" -->`，审定人靠它找（手工开的 pull request 按它改动的文件找）。
 2. **比较**（`bridge/iaa.py`，`Session.iaa_open(annotations)`）：用 AnCast++（`vendor/ancast-0.1.1`，MIT，原样打包；它要 numpy，页面第一次比较前用 `loadPackages(['numpy'])` 让 Pyodide 取）。每两位标注者建一个 `DocumentMatch`（默认参数），每一句建 AnCast 的 `Sentence` 和 `MatchResolution`（锚定相似的概念、沿邻居传播来配对节点），和 `ancast -s doc` 走同样的步骤，所以数值一样：句级（带标签关系的 F，微平均）、modal、temporal、coref（后两项按闭包）和综合 F；每句另有它自己的 `lbd_fscore`。不用爬山的 Smatch。由它的节点配对（`match_list01`）得到**差别清单**（`Pair.differences`：只有一边有的节点、概念不同、属性不同、关系标签不同、对齐不同、只有一边有的关系、文档级关系只有一边有或标签不同）和「把 B 的变量改成 A 的名字」的文本（`Pair.renamed`，并排对照用）。文档级关系的两端按全文的配对换成同一套名字再比。
 3. **合并版本是一篇普通文档**（`<文件>.moderated`，只有句子）。「用这一份」= `iaa_take(i, name, chosen, keep)`：那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 wave 0，照常转换成两波的步骤（不要求前面的句子先有）。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量，按配对换成那一句所取标注里的变量，对不上的不带过来（`dropped`）；后面已经取了、又指向这一句的句子按同样办法重放一遍（手动改过的 `keep` 不动）。完全一致的句子开始时直接取第一位的。
 4. **模型的看法**：`user_panel` 的 `compare_annotations`（`panel_start(name, i, pair=[a, b])`，输入里的 `annotations`、`differences` 来自 `iaa.CURRENT.prompt`），回答 `differences`（每处 `{about, a, b, prefer: A | B | either | neither, why}`）和 `summary`。只显示，不改任何东西。
 5. **手动改**：切到专家模式改这一句。审定界面记着每句取来时的文本（`taken[i].mark`），再看到时不一样了就标成「手动改过」。
 6. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、每句取自谁），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。
 7. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、合并前都会先调；没有写权限或仓库是空的就报错说明）。
-8. 取下来的标注、每句的决定、模型的看法存在 `localStorage`（`skillparse_moderation`，按文档名）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
+8. 取下来的标注、每句的决定、模型的看法存在 IndexedDB（`moderation:<文档名>`，见第 10 节）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
 
 ## 15. 网站更新之后页面起不来（`boot-check.js`）
 

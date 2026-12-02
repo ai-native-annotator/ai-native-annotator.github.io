@@ -39,7 +39,7 @@ site's files now: nothing here is built from another repository.
 
 ## How a skill runs
 
-Each skill runs as SkillParseUMR's `src/skill_callable.py` runs it (`js/skillparse/models.js`, `data/skillparse/bridge/runner.py`):
+Each skill runs as SkillParseUMR's `src/skill_callable.py` runs it (`js/services/models/`, `data/skillparse/bridge/runner.py`):
 
 - `kind: jev` (`sent_type`): its closed questions go to Jev through OpenRouter (`typesafe/jev-1.13`).
 - `kind: agent` (every other model skill): `skill.md` filled in and split at `## Input` behind the
@@ -54,7 +54,7 @@ Each skill runs as SkillParseUMR's `src/skill_callable.py` runs it (`js/skillpar
 pydantic-ai does not run in the browser, and nothing here needs it. Upstream, `src/agent.py` uses it
 for two things: the loop that sends the prompt, runs the tool calls the model asks for and takes the
 answer from the `final_result` output tool; and validating that answer against `emit`. The browser
-does the first in `js/skillparse/models.js` (the same loop over the Anthropic Messages API or an
+does the first in `js/services/models/` (the same loop over the Anthropic Messages API or an
 OpenAI-style chat API; the tools themselves run in Python in the bridge) and the second in the bridge
 (`_check_emit`: every `emit` field present, enum values from the list, lists and objects where
 declared). A tool whose first parameter is `ctx` is handed the run's context (`ctx.deps`: the
