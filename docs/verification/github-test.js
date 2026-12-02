@@ -1,5 +1,5 @@
 /**
- * index.html with GitHub (js/skillparse/github.js, github-ui.js, mode-moderate.js): annotation as
+ * index.html with GitHub (js/services/github.js, js/components/github-ui.js, js/modes/moderate): annotation as
  * pull requests, moderation as a merge.
  *
  *   1. The token is a setting. An annotator opens a .txt file of a repository, annotates it and

@@ -1,5 +1,5 @@
 /**
- * index.html, the expert and apprentice modes (js/skillparse/modes.js). They are views of the same
+ * index.html, the expert and apprentice modes (js/state/modes.js, js/modes/). They are views of the same
  * steps as the manual mode, which the other two scripts cover.
  *
  * Expert:

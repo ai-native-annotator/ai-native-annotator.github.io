@@ -72,6 +72,12 @@ export function lastOpen(value) {
 // ------------------------------------------------------------------ kept values
 
 const kept = new Map();           // name -> value, as it is in the `kept` store
+// another tab of the page that keeps a value says so, and this tab has it too
+const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('skillparse-kept') : null;
+tabs?.addEventListener('message', ({ data }) => {
+  if (data.value === null) kept.delete(data.name);
+  else kept.set(data.name, data.value);
+});
 
 /**
  * Read every kept value into memory, once, before the page draws anything from them (app.js).
@@ -114,10 +120,9 @@ export function keptValue(name, fallback = null) {
 
 /** Keep a value under a name (null or undefined: forget it). Returns once it is stored. */
 export function keepValue(name, value) {
-  if (value === null || value === undefined) {
-    kept.delete(name);
-    return run('kept', 'readwrite', (s) => s.delete(name));
-  }
-  kept.set(name, value);
-  return run('kept', 'readwrite', (s) => s.put(value, name));
+  const gone = value === null || value === undefined;
+  if (gone) kept.delete(name);
+  else kept.set(name, value);
+  try { tabs?.postMessage({ name, value: gone ? null : value }); } catch { /* a value that cannot be copied stays in this tab */ }
+  return run('kept', 'readwrite', (s) => (gone ? s.delete(name) : s.put(value, name)));
 }
