@@ -431,6 +431,14 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .fx-bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
 .fx-bar-fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width 1s linear; }
 .fx-umr-doc { color: var(--muted); }
+/* the UMR text: a concept, a relation's label and an attribute's value are changed where they are written */
+.fx-umr .fx-concept, .fx-umr .fx-role, .fx-umr .fx-value { cursor: text; border-radius: 3px; }
+.fx-umr .fx-concept { text-decoration: underline dotted; text-underline-offset: 3px; }
+.fx-umr .fx-concept:hover, .fx-umr .fx-role:hover, .fx-umr .fx-value:hover, .fx-umr .fx-concept.on { background: var(--accent-soft); color: var(--accent); }
+.fx-umr-help { margin-bottom: 4px; }
+.fx-tok.on { background: var(--hi-soft); box-shadow: 0 -2px 0 var(--hi) inset; border-radius: 2px; }
+.fx-pop-note { font-size: 12px; color: var(--muted); padding: 2px 4px 6px; max-width: 24em; display: grid; gap: 2px; }
+.fx-pop-where { color: var(--ink); font-weight: 600; }
 .graph-svg .editable { cursor: text; }
 .graph-svg .editable:hover { text-decoration: underline; fill: var(--accent); }
 .fx-pop { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius-sm); box-shadow: var(--shadow-md); padding: 4px; }

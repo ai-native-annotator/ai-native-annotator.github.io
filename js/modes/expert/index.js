@@ -265,13 +265,27 @@ const ROLES = ['ARG0', 'ARG1', 'ARG2', 'ARG3', 'ARG4', 'ARG5', 'actor', 'undergo
   'manner', 'purpose', 'cause', 'reason', 'condition', 'concession', 'duration', 'frequency', 'extent', 'degree', 'direction', 'path', 'medium',
   'topic', 'example', 'age', 'group', 'other-role', 'quote', 'op1', 'op2', 'op3', 'op4'];
 
-/** A small box where something was clicked, to type its new value: Enter keeps it, Escape leaves it. */
-function editAt(ev, value, options, save, { empty = false } = {}) {
-  document.querySelector('.fx-pop')?.remove();
+// the box that is open (one at a time): closing it also undoes what it lit in the sentence
+let closePop = null;
+
+/**
+ * A small box where something was clicked, to type its new value: Enter keeps it, Escape leaves it.
+ * `note` is shown above the field (what is being changed, and what is not); `always` keeps the
+ * value even when it was not retyped (what is shown was only worked out, and is now meant).
+ */
+function editAt(ev, value, options, save, { empty = false, always = false, note = null, onClose = null } = {}) {
+  closePop?.();
   const input = h('input', { type: 'text', class: 'fx-pop-input', value, list: options ? 'fx-pop-list' : undefined });
-  const pop = h('div', { class: 'fx-pop', style: `left:${Math.max(8, ev.clientX - 60)}px;top:${ev.clientY + 10}px` }, input,
+  const pop = h('div', { class: 'fx-pop', style: `left:${Math.max(8, ev.clientX - 60)}px;top:${ev.clientY + 10}px` },
+    note ? h('div', { class: 'fx-pop-note' }, note) : null, input,
     options ? h('datalist', { id: 'fx-pop-list' }, options.map((o) => h('option', { value: o }))) : null);
-  const close = () => pop.remove();
+  const close = () => {
+    if (closePop !== close) return;
+    closePop = null;
+    pop.remove();
+    onClose?.();
+  };
+  closePop = close;
   input.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
@@ -280,7 +294,7 @@ function editAt(ev, value, options, save, { empty = false } = {}) {
     e.stopPropagation();
     const next = input.value.trim().replace(/^:/, '');
     close();
-    if ((next || empty) && next !== value) save(next);
+    if ((next || empty) && (always || next !== value)) save(next);
   });
   input.addEventListener('blur', () => setTimeout(close, 150));
   document.body.append(pop);
@@ -300,9 +314,117 @@ async function changeGraph(i, changes) {
   }
 }
 
+/**
+ * A node's concept changed, and nothing else: it stays aligned to the words it was shown with. An
+ * alignment that was only filled in from the concept (the word is in the sentence) would go with the
+ * old concept, so it is written down first.
+ */
+function renamed(n, concept) {
+  const span = n.auto && n.align && n.align !== '0-0' ? n.align.split('-').map(Number) : null;
+  return [...(span ? [{ op: 'set_span', var: n.var, span }] : []), { op: 'rename_node', var: n.var, concept }];
+}
+
 function editConcept(g, i, v, ev) {
   const n = g.nodes.find((x) => x.var === v);
-  if (n) editAt(ev, n.concept, null, (concept) => changeGraph(i, [{ op: 'rename_node', var: v, concept }]));
+  if (n) editAt(ev, n.concept, null, (concept) => changeGraph(i, renamed(n, concept)));
+}
+
+// ------------------------------------------------------------------ the UMR text, changed where it is written
+
+/** A node's words as they are written (Chinese without spaces between its characters). */
+const wordsOf = (n) => (S.desc?.doc?.lang === 'zh' ? String(n?.words || '').replace(/ /g, '') : String(n?.words || ''));
+
+// the node whose box is open: its words stay lit in the sentence until the box closes
+let pinned = null;
+
+/** The words a node is aligned to, lit in the sentence above the text (no node, or one aligned to nothing: none). */
+function lightWords(n) {
+  const line = document.querySelector('#focus .fx-sentence');
+  if (!line) return;
+  line.querySelectorAll('.fx-tok.on').forEach((x) => x.classList.remove('on'));
+  if (!n?.align || n.align === '0-0') return;
+  const [lo, hi] = n.align.split('-').map(Number);
+  for (let k = lo; k <= hi; k++) line.querySelector(`[data-k="${k}"]`)?.classList.add('on');
+}
+
+/**
+ * A concept clicked in the UMR text: the box says which tokens the node is aligned to and which
+ * words they are, the words are lit in the sentence, and the concept can be typed again. Only the
+ * concept is changed here: the alignment stays as it is (it is changed on the drawing).
+ */
+function editConceptInText(g, i, v, ev, span) {
+  const n = g.nodes.find((x) => x.var === v);
+  if (!n) return;
+  const aligned = n.align && n.align !== '0-0';
+  const where = aligned ? t(n.auto ? 'fxAlignedAuto' : 'fxAlignedTo', { var: v, span: n.align.replace(/^(\d+)-\1$/, '$1'), words: wordsOf(n) })
+    : t('fxAlignedNone', { var: v });
+  editAt(ev, n.concept, null, (concept) => changeGraph(i, renamed(n, concept)), {
+    note: [h('div', { class: 'fx-pop-where', text: where }), h('div', { text: t('fxConceptOnly') })],
+    onClose: () => { pinned = null; span.classList.remove('on'); lightWords(null); },
+  });
+  pinned = n;
+  span.classList.add('on');
+  lightWords(n);
+}
+
+/**
+ * The sentence's graph as its penman text, with what can be changed made clickable: a concept
+ * (editConceptInText), a relation's label, an attribute's value. The text itself is as the file
+ * has it; a change goes the way a change on the drawing goes (changeGraph), so the steps and the
+ * document-level relations follow.
+ */
+function editableUmr(g, i) {
+  const text = g.penman || '';
+  const byVar = new Map(g.nodes.map((n) => [n.var, n]));
+  const parts = [];
+  const stack = [];             // the variables of the nodes being read, outermost first
+  let waiting = null;           // a relation's label whose node comes next: (span, role)
+  let at = 0;
+  const lit = (span, v) => {
+    span.addEventListener('mouseenter', () => lightWords(byVar.get(v)));
+    span.addEventListener('mouseleave', () => lightWords(pinned));
+    return span;
+  };
+  // "(var / concept", ":role" with the constant or variable after it when there is one, ")"
+  const TOKEN = /\(\s*([^\s()/]+)(\s*\/\s*)([^\s()]+)|:([^\s()]+)(\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)?|\)/g;
+  for (const m of text.matchAll(TOKEN)) {
+    parts.push(text.slice(at, m.index));
+    at = m.index + m[0].length;
+    if (m[0] === ')') {
+      stack.pop();
+      parts.push(')');
+    } else if (m[1] !== undefined) {
+      const v = m[1];
+      if (waiting) {            // the relation that leads here
+        const edge = { src: stack[stack.length - 1], role: waiting.role, tgt: v };
+        waiting.span.addEventListener('click', (ev) => editRole(i, edge, ev));
+        waiting = null;
+      }
+      stack.push(v);
+      const concept = h('span', { class: 'fx-concept', 'data-var': v, text: m[3] });
+      concept.addEventListener('click', (ev) => editConceptInText(g, i, v, ev, concept));
+      parts.push('(', lit(h('span', { class: 'fx-var', text: v }), v), m[2], lit(concept, v));
+    } else {
+      const src = stack[stack.length - 1];
+      const role = h('span', { class: 'fx-role', text: `:${m[4]}` });
+      parts.push(role, m[5]);
+      if (m[6] === undefined) {
+        waiting = { span: role, role: m[4] };       // its node is written next
+      } else if (byVar.has(m[6])) {                 // a node written elsewhere, named again
+        const edge = { src, role: m[4], tgt: m[6] };
+        role.addEventListener('click', (ev) => editRole(i, edge, ev));
+        parts.push(lit(h('span', { class: 'fx-var', text: m[6] }), m[6]));
+      } else {                                      // a constant: an attribute of the node
+        const attr = { var: src, role: m[4], value: m[6] };
+        const value = h('span', { class: 'fx-value', text: m[6] });
+        value.addEventListener('click', (ev) => editAttr(i, attr, ev));
+        role.classList.add('fx-attr');
+        parts.push(value);
+      }
+    }
+  }
+  parts.push(text.slice(at));
+  return parts;
 }
 
 /** The values an attribute usually has, offered when it is changed (any other can be typed). */
@@ -322,7 +444,7 @@ function editSpan(g, i, v, ev) {
     const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(text);
     if (text && !m) { toast(t('fxBadSpan'), 6000); return; }
     changeGraph(i, [{ op: 'set_span', var: v, span: m ? [Number(m[1]), Number(m[2] || m[1])] : null }]);
-  }, { empty: true });
+  }, { empty: true, always: Boolean(n.auto) });       // words filled in from the concept are kept once confirmed
 }
 
 /** An attribute's value changed; emptied, the attribute goes. */
@@ -352,7 +474,7 @@ function sentenceView(g, i) {
   // the sentence's UMR as the file has it: its graph (with a proposal's changes in color), then its
   // document-level annotation as written, variables and all (the same relations are below, in words)
   const marked = (list) => list.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
-  const lines = pv ? marked(pv.lines) : [g.penman || ''];
+  const lines = pv ? marked(pv.lines) : editableUmr(g, i);
   // a proposal's changes of the document-level relations are in color too
   const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', marked(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
   const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}` }, lines, docText);
@@ -366,7 +488,7 @@ function sentenceView(g, i) {
   hint.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); regenerate(hint.value.trim()); } });
   return [
     toolsBlock(i),
-    fold('umr', t('fxUmr'), text),
+    fold('umr', t('fxUmr'), [pv ? null : h('div', { class: 'note fx-umr-help', text: t('fxUmrHelp') }), text]),
     // a concept, an attribute or a relation's label is changed where it is drawn (not while a proposal is shown on it)
     fold('graph', t('fxGraph'), graphPanel(shown, { onPick: (v) => nameInChat(g, v), docRelations: false, help: t('fxGraphHelp'),
       ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, i, v, ev), onSpan: (v, ev) => editSpan(g, i, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
@@ -480,11 +602,16 @@ function drawList(el) {
 
 async function drawMain(el) {
   const i = S.item;
-  const head = [
+  // the sentence: token by token once its graph is here, so that a node's words can be lit in it
+  const sentence = (g) => (g?.tokens?.length
+    ? h('div', { class: 'fx-sentence' }, g.tokens.flatMap((w, k) => [k && S.desc.doc.lang !== 'zh' ? ' ' : null, h('span', { class: 'fx-tok', 'data-k': k + 1, text: w })]))
+    : h('div', { class: 'fx-sentence', text: S.desc.doc.sents[i]?.text || '' }));
+  const top = (g) => [
     S.generating ? progressBanner() : null,
     h('div', { class: 'fx-title' }, h('strong', { text: t('fxSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
-    h('div', { class: 'fx-sentence', text: S.desc.doc.sents[i]?.text || '' }),
+    sentence(g),
   ];
+  const head = top(null);
   if (!hasGraph(i)) { clear(el, head, S.generating ? null : emptyView(i)); return; }
   const key = `${docKey()}|${i}|${S.graphStamp}`;
   if (ui.graph?.key !== key) {
@@ -498,7 +625,8 @@ async function drawMain(el) {
       return;
     }
   }
-  clear(el, head, flagsBlock(ui.graph.flags, ui.graph.g), sentenceView(ui.graph.g, i));
+  closePop?.();
+  clear(el, top(ui.graph.g), flagsBlock(ui.graph.flags, ui.graph.g), sentenceView(ui.graph.g, i));
   countFlags();
 }
 

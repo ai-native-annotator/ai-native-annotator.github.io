@@ -5,6 +5,10 @@ import { addStrings } from '../../i18n/index.js';
 addStrings({
   fxGraphHelp: '点概念、对着的字（写成 3-4，按上面一排字的编号）、属性的值或关系的标签就能改（回车保存；属性清空 = 删掉）；点框的其他地方，把它填进右边的对话框。',
   fxBadSpan: '对着的字写成「3-4」或「3」（上面一排字的编号），空着 = 不对着任何字。',
+  fxUmrHelp: '点概念改概念（会显示它对着句子里的哪几个字，并在上面的句子里标出来），点关系的标签或属性的值也能改；回车保存，Esc 取消。',
+  fxAlignedTo: '{var} 对着第 {span} 个 token：「{words}」', fxAlignedNone: '{var} 没有对着句子里的字',
+  fxAlignedAuto: '{var} 对着第 {span} 个 token：「{words}」（按概念自动对上的；改了概念也留着）',
+  fxConceptOnly: '这里只改概念，不改对齐。',
   fxProgress: '已看 {done} / {n} 句', fxSentence: '第 {n} 句', fxNoGraph: '这一句还没有图。',
   fxGenerating: '正在写第 {a}–{b} 句（共 {n} 句）', fxDoneOf: '已完成 {done}/{n} 句', fxElapsed: '已用 {t}', fxLeftMin: '大约还要 {n} 分钟', fxLeftSec: '大约还要 {n} 秒',
   fxAlmost: '比平时慢，快好了…', fxLooked: '查了 {n} 次资料', fxWhileWaiting: '前几句先出来：写好的句子左边会亮起来，可以先点进去改。估计的时间按这个浏览器里上次的速度算。', fxGenerateAll: '▶ 生成整篇',
@@ -22,6 +26,10 @@ addStrings({
 }, {
   fxGraphHelp: "Click a concept, its words (as 3-4, the numbers of the tokens above), an attribute's value or a relation's label to change it (Enter keeps it; an attribute left empty goes); click elsewhere on a box to name it in the chat.",
   fxBadSpan: 'Write the words as “3-4” or “3” (the numbers of the tokens above); empty for none.',
+  fxUmrHelp: "Click a concept to change it (its box says which words of the sentence it is aligned to, and they are marked in the sentence above); a relation's label or an attribute's value can be clicked too. Enter keeps the change, Esc leaves it.",
+  fxAlignedTo: '{var} is aligned to token {span}: “{words}”', fxAlignedNone: '{var} is aligned to no word of the sentence',
+  fxAlignedAuto: '{var} is aligned to token {span}: “{words}” (filled in from the concept; kept when the concept changes)',
+  fxConceptOnly: 'Only the concept is changed here, not the alignment.',
   fxProgress: '{done} of {n} sentences checked', fxSentence: 'Sentence {n}', fxNoGraph: 'This sentence has no graph yet.',
   fxGenerating: 'Writing sentences {a}–{b} (of {n})', fxDoneOf: '{done} of {n} done', fxElapsed: '{t} so far', fxLeftMin: 'about {n} min left', fxLeftSec: 'about {n} s left',
   fxAlmost: 'slower than usual, nearly there …', fxLooked: '{n} look-ups', fxWhileWaiting: 'The first sentences come first: a sentence lights up on the left when it is written, and can be corrected at once. The estimate goes by the speed last measured in this browser.', fxGenerateAll: '▶ Generate the document',

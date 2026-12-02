@@ -189,6 +189,66 @@ const check = (label, ok, extra = '') => {
   check('a span outside the sentence is refused, and nothing changes', /not in the sentence/.test(refused) && /^s2x2: 4-5$/m.test(await exported()), refused);
   check('the drawing stays open after a change', await page.evaluate(() => document.querySelector('.fx-graph').open));
 
+  // the same where the UMR is written: a concept (its box says what it is aligned to, and only the
+  // concept changes), a relation's label; the steps and the file follow
+  const concept = '.fx-umr pre .fx-concept[data-var="s2x2"]';
+  // first with an alignment nobody wrote: the node's words are taken away, and the page finds them
+  // again from its concept (海绵 is in the sentence)
+  await page.click('.fx-graph .graph-svg [data-var="s2x2"] .g-var.editable');
+  await page.fill('.fx-pop-input', '');
+  await page.press('.fx-pop-input', 'Enter');
+  await settled();
+  await page.waitForSelector(concept);
+  check('a node left without words is shown with the words its concept is found at', await page.evaluate(async () => {
+    const { py } = await import('./js/infra/py.js');
+    const n = (await py('graph', { i: 1 })).nodes.find((x) => x.var === 's2x2');
+    return n.auto === true && n.align === '4-5';
+  }));
+  await page.hover(concept);
+  check('pointing at a concept of the UMR text marks its words in the sentence',
+    (await page.$$eval('.fx-sentence .fx-tok.on', (e) => e.map((x) => x.textContent).join(''))) === '海绵');
+  await page.click(concept);
+  const where = await page.textContent('.fx-pop .fx-pop-note');
+  check('clicking it opens a box that says which tokens it is aligned to and which words they are, with the concept to change',
+    /s2x2/.test(where) && /4-5/.test(where) && /海绵/.test(where) && /自动/.test(where) && /不改对齐/.test(where)
+      && (await page.inputValue('.fx-pop-input')) === '海绵', where);
+  check('its words stay marked in the sentence while the box is open',
+    (await page.$$eval('.fx-sentence .fx-tok.on', (e) => e.map((x) => x.dataset.k).join())) === '4,5');
+  await page.fill('.fx-pop-input', '海洋');
+  await page.press('.fx-pop-input', 'Enter');
+  await settled();
+  await page.waitForSelector(concept);
+  let changed = await exported();
+  check('the concept is changed and the alignment is not', /:ARG1 \(s2x2 \/ 海洋\)/.test(changed) && /^s2x2: 4-5$/m.test(changed), changed);
+  check('the step underneath has the new concept, and the alignment is its own now (not worked out from the concept)', await page.evaluate(async () => {
+    const { py } = await import('./js/infra/py.js');
+    const made = (await py('graph', { i: 1 })).nodes.find((n) => n.var === 's2x2');
+    const step = await py('node', { w: 'sentence', i: 1, nid: made.node });
+    return step.output.graph.nodes.some((n) => n.concept === '海洋') && made.auto === false;
+  }));
+  await page.locator('.fx-title').hover();
+  check('the box is gone and nothing stays marked', (await page.$('.fx-pop')) === null && (await page.$$('.fx-sentence .fx-tok.on')).length === 0);
+  const label = '.fx-umr pre .fx-role:not(.fx-attr)';
+  await page.click(label);
+  check("a relation's label clicked in the UMR text is in the box", (await page.inputValue('.fx-pop-input')) === 'ARG1');
+  await page.fill('.fx-pop-input', 'ARG2');
+  await page.press('.fx-pop-input', 'Enter');
+  await settled();
+  await page.waitForSelector(label);
+  changed = await exported();
+  check('and is changed in the file', /:ARG2 \(s2x2 \/ 海洋\)/.test(changed), changed);
+  // back to what the checks below expect
+  await page.click(label);
+  await page.fill('.fx-pop-input', 'ARG1');
+  await page.press('.fx-pop-input', 'Enter');
+  await settled();
+  await page.waitForSelector(concept);
+  await page.click(concept);
+  await page.fill('.fx-pop-input', '海绵');
+  await page.press('.fx-pop-input', 'Enter');
+  await settled();
+  check('changed back the same way', /:ARG1 \(s2x2 \/ 海绵\)/.test(await exported()));
+
   // the same chat, about the whole document
   await page.fill('.fx-say', '全文的 aspect 都改成 activity');
   await page.press('.fx-say', 'Enter');
