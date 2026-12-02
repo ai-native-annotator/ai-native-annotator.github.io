@@ -42,7 +42,7 @@ SKILLSETS = {
 # step, and the kept one is thrown away before it runs. A method belongs here only if it changes
 # nothing a graph is made from: when in doubt, leave it out (it is then merely slower).
 READS = frozenset((
-    "boot", "docs", "read_file", "iaa_open", "iaa_sentence",
+    "boot", "docs", "read_file", "iaa_open", "iaa_changes", "iaa_keys", "iaa_pending",
     "describe", "items", "episode", "node", "next_step",
     "graph", "render", "export", "training", "snapshot",
     "sentence_flags", "flag_counts", "sentence_tools", "tool_result", "tool_specs", "doc_nodes", "preview_changes",
@@ -105,8 +105,64 @@ class Session:
             raise StepError("no annotations are being compared")
         return iaa.CURRENT
 
-    def iaa_sentence(self, i, a, b):
-        return self._iaa().sentence(i, a, b)
+    def _moderated(self):
+        """moderated(j): sentence j of the open document as it is now, to compare an annotator's
+        with: (iaa.Sentence, {variable: the words it is at}). The sentence's own alignment is what
+        somebody gave its nodes; words only found for a node are in the second."""
+        import iaa
+        seen = {}
+
+        def moderated(j):
+            if j not in seen:
+                g = self.engine.graph(int(j), auto_align=False)
+                given, at = {}, {}
+                for n in g["nodes"]:
+                    lo, hi = (int(x) for x in str(n["align"]).split("-"))
+                    if lo:
+                        at[n["var"]] = (lo, hi)
+                        if not n.get("settled"):
+                            given[n["var"]] = [lo, hi]
+                seen[j] = (iaa.Sentence({"words": g["tokens"], "graph": g["penman"] if g["nodes"] else "",
+                                         "align": given, "doc": g["document"] or ""}), at)
+            return seen[j]
+        return moderated
+
+    def iaa_changes(self, i, other):
+        """What annotator `other` has differently in sentence i from the open document (the one
+        being moderated, which started as its base annotator's), as changes of it: {"items":
+        [{key, kind, where, base, other, changes, why}], "text": other's own annotation}."""
+        try:
+            return self._iaa().against(int(i), str(other), self._moderated())
+        except ValueError as e:
+            raise StepError(str(e))
+
+    def iaa_keys(self, i, base):
+        """The key of every difference sentence i has from the other annotators (all but `base`),
+        each once: by them the page tells a difference the moderator's own change made from one
+        that was there before."""
+        cmp_, moderated = self._iaa(), self._moderated()
+        keys = []
+        for other in cmp_.names:
+            if other != base:
+                keys += [it["key"] for it in cmp_.against(int(i), other, moderated)["items"] if it["key"] not in keys]
+        return keys
+
+    def iaa_pending(self, bases, closed=None):
+        """How many differences are left to decide in each sentence. bases: {sentence index: the
+        annotator the sentence was taken from} for the sentences to look at (the others count 0);
+        closed: {sentence index: [the keys of the differences decided without a change]}. A
+        difference two other annotators share counts once."""
+        cmp_, moderated = self._iaa(), self._moderated()
+        closed = {int(k): set(v) for k, v in (closed or {}).items()}
+        out = [0] * cmp_.n
+        for k, base in (bases or {}).items():
+            i = int(k)
+            keys = set()
+            for other in cmp_.names:
+                if other != base:
+                    keys.update(it["key"] for it in cmp_.against(i, other, moderated)["items"])
+            out[i] = len(keys - closed.get(i, set()))
+        return out
 
     def iaa_take(self, i, name, chosen, keep=()):
         """Sentence i of the open document becomes `name`'s annotation of it. chosen: {sentence

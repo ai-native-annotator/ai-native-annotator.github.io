@@ -55,7 +55,8 @@
 | `js/components/layout.js` · `timer.js` · `md.js` | 四栏折叠；计时；skill.md 的 Markdown 渲染 |
 | `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（wave、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
 | `js/modes/expert/` | 专家模式：`index.js`（列表、对话、一句的视图）、`state.js`（两次绘制之间记着的东西）、`edit.js`（就地改：UMR 文本和图上的概念、关系、属性、对齐；句子里标词）、`tools.js`（这一句的工具调用和人自己查）、`document.js`（全文视图）、`strings.js` |
-| `js/modes/apprentice/` · `moderate/` | 另外两种模式，各一个 `index.js` 和 `strings.js` |
+| `js/modes/moderate/` | 审定模式：`index.js`（列表和总的绘制）、`state.js`（界面状态、存在浏览器里的 session）、`work.js`（合并版本：按蓝本放进去、换蓝本、数还有几处）、`setup.js`（找标注、开始）、`sentence.js`（一句：蓝本、对方的修改、三种决定）、`merge.js`（合并）、`strings.js` |
+| `js/modes/apprentice/` | 学徒模式：`index.js` 和 `strings.js` |
 
 **Python 和数据（`data/skillparse/`）**
 
@@ -587,10 +588,12 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 0. **审定人找标注**：填仓库，可选文件名关键词。`annotationGroups(repo, keyword)` 按被标注的**文件**分组，不管在哪个分支：打开的 pull request（本工具开的看正文里的标记；手工开的看它改了哪些 `.umr`；用它的目标分支命名，目标是默认分支时用提交者的名字），加上各分支（最多 40 个，不含默认分支、`annotate/`、`adjudicate/`）上和默认分支不一样的 `.umr`。界面按文件列出，每份一个勾；合并总是进默认分支。同一个人往不同分支提交时，各用各的头分支（`annotate/<login>/<目标分支>/<文件>`）。
 1. **标注者**（`components/github-ui.js`）：`openFromGitHub()` 列出仓库某分支上的 `.txt` / `.umr`（git trees），取下来 `importDocument()`，并记下它的来源（`docSource(id)`：`{owner, repo, base, path}`，存在 `skillparse_github_docs`）。`submitAnnotation(src, text)`：有写权限就在原仓库、否则先 fork，在分支 `annotate/<login>/<文件>` 上写 `umrPath(path)`（`a.txt` → `a.umr`），向 `base` 开 pull request；这个分支已有打开的 pull request 时只更新文件。pull request 正文里带一行 `<!-- skillparse-annotation path="…" -->`，审定人靠它找（手工开的 pull request 按它改动的文件找）。
 2. **比较**（`bridge/iaa.py`，`Session.iaa_open(annotations)`）：用 AnCast++（`vendor/ancast-0.1.1`，MIT，原样打包；它要 numpy，页面第一次比较前用 `loadPackages(['numpy'])` 让 Pyodide 取）。每两位标注者建一个 `DocumentMatch`（默认参数），每一句建 AnCast 的 `Sentence` 和 `MatchResolution`（锚定相似的概念、沿邻居传播来配对节点），和 `ancast -s doc` 走同样的步骤，所以数值一样：句级（带标签关系的 F，微平均）、modal、temporal、coref（后两项按闭包）和综合 F；每句另有它自己的 `lbd_fscore`。不用爬山的 Smatch。由它的节点配对（`match_list01`）得到**差别清单**（`Pair.differences`：只有一边有的节点、概念不同、属性不同、关系标签不同、对齐不同、只有一边有的关系、文档级关系只有一边有或标签不同）和「把 B 的变量改成 A 的名字」的文本（`Pair.renamed`，并排对照用）。文档级关系的两端按全文的配对换成同一套名字再比。
-3. **合并版本是一篇普通文档**（`<文件>.moderated`，只有句子）。「用这一份」= `iaa_take(i, name, chosen, keep)`：那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 wave 0，照常转换成两波的步骤（不要求前面的句子先有）。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量，按配对换成那一句所取标注里的变量，对不上的不带过来（`dropped`）；后面已经取了、又指向这一句的句子按同样办法重放一遍（手动改过的 `keep` 不动）。完全一致的句子开始时直接取第一位的。
+3. **合并版本是一篇普通文档**（`<文件>.moderated`），开始时整篇是蓝本那一份：每一句 `iaa_take(i, name, chosen, keep)`，那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 wave 0，照常转换成两波的步骤。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量按配对换成那一句所取标注里的变量，对不上的不带过来。session 里 `taken[i] = {from, agreed, mark, edited}` 记着每句的蓝本，`base` 是默认蓝本。换一句的蓝本 = 再 `iaa_take` 一次并清掉这一句的决定（`work.js` 的 `take`，有决定时先问）；换全文的蓝本只动还没处理过的句子（`setBase`）。
+   **对方的修改**（`iaa.py` 的 `changes`，`Session.iaa_changes(i, other)`）：不是拿两份原文比，而是拿**合并版本现在的这一句**（`_moderated`：`graph(i, auto_align=False)`，自动找到的对齐不算它自己的）和对方的这一句用 AnCast 配对（`pairing`，按句缓存在 `Comparison.kept`），把每处差别写成改蓝本的操作：`rename_node`、`set_attribute`、`set_span`、`delete_relation` / `add_relation`、`delete_node`、对方多出来的一组节点（`add_node` 一串，新节点先叫 `new-<对方的变量>`，再补属性和关系）、文档级的 `add / delete / set_doc_relation`（`(author :<强度> 事件)` 写成 `set_attribute modstr`）。做不了的（根不同、对方的节点在蓝本里没有对应、读不了的图）给 `why`，没有操作。所以接受一条就是 `apply_changes`，接受之后它自然不再是差别；手动改过的句子也按现在的样子比。把对方的全部修改都接受，合并版本这一句就和对方的一样（`test_bridge.py` 的 `Comparison`）。
+   每处差别有 `key`（种类 + 蓝本的变量 + 两边各是什么）：「不接受」记 `closed[i][key] = 'refused'`，「用自己的话」应用后记 `'own'`。审定人自己的改动（用自己的话，或到专家模式手动改）新造成的差别也记成 `'own'`：`known[i]` 记着上次看这一句时有哪些 key 和这一句的文本，文本变了而又不是因为接受了对方的修改，新出现的 key 就是审定人自己定的（`iaa_keys`）。`iaa_pending(bases, closed)` 数每句还剩几处，全是 0 才能合并。
 4. **模型的看法**：`user_panel` 的 `compare_annotations`（`panel_start(name, i, pair=[a, b])`，输入里的 `annotations`、`differences` 来自 `iaa.CURRENT.prompt`），回答 `differences`（每处 `{about, a, b, prefer: A | B | either | neither, why}`）和 `summary`。只显示，不改任何东西。
-5. **手动改**：切到专家模式改这一句。审定界面记着每句取来时的文本（`taken[i].mark`），再看到时不一样了就标成「手动改过」。
-6. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、每句取自谁），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。
+5. **手动改**：切到专家模式改这一句。审定界面记着每句放进来时的文本（`taken[i].mark`），再看到时不一样了就标成「之后改过」；这时新出现的差别算审定人自己定的（见 3）。「用自己的话」走专家模式对话的同一个 `global_change`：评论里先写明是哪一处、蓝本是什么、对方是什么，再接审定人的话。
+6. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、每句的蓝本、保留蓝本和自己定的各几处），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。
 7. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、合并前都会先调；没有写权限或仓库是空的就报错说明）。
 8. 取下来的标注、每句的决定、模型的看法存在 IndexedDB（`moderation:<文档名>`，见第 10 节）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
 

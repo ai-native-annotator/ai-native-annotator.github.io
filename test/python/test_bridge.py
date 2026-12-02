@@ -482,21 +482,113 @@ class Entry(unittest.TestCase):
         self.assertFalse(engine.reading)
 
 
+def another_annotation():
+    """The sample as another annotator might have it: nodes named in a way of their own, a concept,
+    an attribute and a role that differ, a node left out and two added, an alignment not given, and
+    document-level relations relabelled, left out and added."""
+    o = GOLD
+    for old, new in (
+            ("(s1d / die-01", "(s1d / dead-01"),
+            ("                    :aspect state)\n                :aspect state)", "                    :aspect state)\n                :aspect activity)"),
+            (":ARG3 (s1a / and", ":ARG2 (s1a / and"),
+            ('        :aspect process)\n    :place (s1c / country :wiki "Philippines" \n        :name (s1n / name :op1 "Philippines"))))',
+             "        :aspect process)\n    :mod (s1h / huge\n        :degree (s1v / very))))"),
+            ("s1p2: 4-4", "s1p2: 0-0"), ("s1c: 8-8\ns1n: 0-0", "s1h: 0-0\ns1v: 0-0"),
+            ("(s1l :overlap s1d)", "(s1l :before s1d)"), ("            (s1l :overlap s1m))", "            (s1d :overlap s1m))"),
+            ("(author :partial-affirmative s1m)", "(author :full-affirmative s1m)"),
+            ("(s2t / thing)", "(s2t / event)"), ("(s1p :same-entity s2p)", "(s1p :subset-of s2p)")):
+        assert old in o, old
+        o = o.replace(old, new)
+    for v in ("s1d", "s1f", "s1m", "s1l", "s2p", "s2t"):
+        o = re.sub(r"(?<![\w-])%s(?![\w-])" % v, v + "9", o)
+    return o
+
+
+def moderating(name, other=None):
+    """The sample being moderated: it is the base (ann), compared with another annotation (ben)."""
+    other = other or another_annotation()
+    call("import_doc", name=name, text=GOLD, fmt="umr", lang="en")
+    call("open", skillset="web-en", doc=name)
+    summary = call("iaa_open", annotations=[{"name": "ann", "text": GOLD}, {"name": "ben", "text": other}])
+    for i in range(summary["count"]):
+        res = call("iaa_take", i=i, name="ann", chosen={k: "ann" for k in range(i)})
+        assert res["errors"] == [], res
+    return summary
+
+
 class Comparison(unittest.TestCase):
+    """Several annotators' annotations compared (AnCast++ needs numpy: the page loads it into
+    Pyodide when it is first needed), and one made the base that the others' differences change."""
+
     def test_two_annotations_are_compared_and_one_is_taken(self):
-        # AnCast++ needs numpy (the page loads it into Pyodide when it is first needed)
         other = GOLD.replace("(s2t / thing)", "(s2t / event)")
         call("import_doc", name="cmp", text=GOLD, fmt="umr", lang="en")
         call("open", skillset="web-en", doc="cmp")
         summary = call("iaa_open", annotations=[{"name": "ann", "text": GOLD}, {"name": "ben", "text": other}])
         pair = summary["pairs"][0]
         self.assertEqual((pair["a"], pair["b"]), ("ann", "ben"))
-        detail = call("iaa_sentence", i=1, a="ann", b="ben")
-        self.assertTrue(detail["differences"])
+        self.assertEqual([s["same"] for s in summary["sentences"]], [True, False])
 
         res = call("iaa_take", i=1, name="ben", chosen={})
         self.assertEqual((res["made"], res["errors"]), ([2], []))
         self.assertEqual(concepts(1)["s2t"], "event")
+
+    def test_what_the_other_has_differently_is_listed_as_changes_of_the_base(self):
+        moderating("mod_list")
+        items = call("iaa_changes", i=0, other="ben")["items"]
+        told = {(it["kind"], it["base"], it["other"]) for it in items}
+        self.assertLessEqual({("concept", "die-01", "dead-01"), ("attribute", ":aspect state", ":aspect activity"),
+                              ("role", ":ARG3", ":ARG2"), ("document-label", ":overlap", ":before"),
+                              ("document-label", ":partial-affirmative", ":full-affirmative"), ("document", None, ":overlap")}, told)
+        # each in the words a change of a graph is asked for, with the base's own names for the nodes
+        by = {(it["kind"], it["base"], it["other"]): it["changes"] for it in items}
+        self.assertEqual(by[("concept", "die-01", "dead-01")], [{"op": "rename_node", "var": "s1d", "concept": "dead-01"}])
+        self.assertEqual(by[("role", ":ARG3", ":ARG2")], [{"op": "delete_relation", "source": "s1l", "role": "ARG3", "target": "s1a"},
+                                                          {"op": "add_relation", "source": "s1l", "role": "ARG2", "target": "s1a"}])
+        # the author's view of an event is its modal strength, and changed there
+        self.assertEqual(by[("document-label", ":partial-affirmative", ":full-affirmative")],
+                         [{"op": "set_attribute", "var": "s1m", "attribute": "modstr", "value": "full-affirmative"}])
+        # the other's own text is read beside the base: its nodes under the base's names
+        self.assertIn("(s1d / dead-01", call("iaa_changes", i=0, other="ben")["text"]["graph"])
+
+    def test_every_change_taken_leaves_the_base_as_the_other_has_it(self):
+        moderating("mod_all")
+        self.assertEqual([n > 0 for n in call("iaa_pending", bases={"0": "ann", "1": "ann"})], [True, True])
+        for i in (0, 1):
+            ops = [c for it in call("iaa_changes", i=i, other="ben")["items"] for c in it["changes"]]
+            res = call("apply_changes", i=i, name="global_change", changes=ops)
+            self.assertTrue(all(a["ok"] for a in res["applied"]), res)
+        self.assertEqual([call("iaa_changes", i=i, other="ben")["items"] for i in (0, 1)], [[], []])
+        self.assertEqual(call("iaa_pending", bases={"0": "ann", "1": "ann"}), [0, 0])
+        text = call("render", auto_align=False)["text"]
+        for piece in ("dead-01", ":aspect activity", ":ARG2 (s1a / and", "huge", ":degree", "(s1l :before s1d)",
+                      "(s1d :overlap s1m)", "(author :full-affirmative s1m)", "event", "(s1p :subset-of s2p)"):
+            self.assertIn(piece, text)
+        self.assertNotIn("(s1l :overlap s1m)", text)
+
+    def test_one_change_taken_is_gone_and_one_left_is_not_counted(self):
+        moderating("mod_one", GOLD.replace("(s2t / thing)", "(s2t / event)").replace("(s1p :same-entity s2p)", "(s1p :subset-of s2p)"))
+        items = call("iaa_changes", i=1, other="ben")["items"]
+        self.assertEqual(sorted(it["kind"] for it in items), ["concept", "document-label"])
+        self.assertEqual(call("iaa_pending", bases={"1": "ann"}), [0, 2])
+        concept = next(it for it in items if it["kind"] == "concept")
+        label = next(it for it in items if it["kind"] == "document-label")
+        call("apply_changes", i=1, name="global_change", changes=concept["changes"])
+        self.assertEqual([it["key"] for it in call("iaa_changes", i=1, other="ben")["items"]], [label["key"]])
+        # the moderator leaves the other one as the base has it: nothing is left to decide
+        self.assertEqual(call("iaa_pending", bases={"1": "ann"}, closed={"1": [label["key"]]}), [0, 0])
+
+    def test_words_only_found_for_a_node_of_the_base_are_not_a_difference(self):
+        # the file gives 海绵 no words; the page finds them when the sentence is put in
+        text = ("#" * 80 + "\n# :: snt1\nIndex: 1 2 3 4 5 6\nWords: 它 们 吃 海 绵 。\n\n# sentence level graph:\n"
+                "(s1x / 吃-01\n    :ARG1 (s1x2 / 海绵))\n\n# alignment:\ns1x: 3-3\ns1x2: 0-0\n\n"
+                "# document level annotation:\n(s1s0 / sentence)\n")
+        call("import_doc", name="mod_found", text=text, fmt="umr", lang="zh")
+        call("open", skillset="web-zh", doc="mod_found")
+        call("iaa_open", annotations=[{"name": "ann", "text": text}, {"name": "ben", "text": text.replace("s1x2: 0-0", "s1x2: 4-5")}])
+        call("iaa_take", i=0, name="ann", chosen={})
+        self.assertEqual(node("s1x2")["align"], "4-5")
+        self.assertEqual(call("iaa_changes", i=0, other="ben")["items"], [])
 
 
 if __name__ == "__main__":

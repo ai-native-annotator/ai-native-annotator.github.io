@@ -16,6 +16,13 @@ comprehensive score. From its pairing of the nodes come
 
 and, for the sentence a moderator takes from one annotator, its document-level relations with the
 variables of other sentences renamed to those of the annotator each of them was taken from.
+
+Moderating goes from a base: the document being moderated starts as one annotator's, and what
+another annotator has differently is offered as changes of it (`changes`), each in the words a
+change of a graph is asked for anywhere in the page (apply_change's operations, and the
+document-level ones), so that a moderator takes one, leaves it, or says what it should be. They
+are worked out against the document as it is now (Comparison.against): a change taken is no
+longer a difference, and what the moderator changed by hand is compared like the rest.
 """
 import re
 
@@ -249,6 +256,194 @@ class Pair:
         return out
 
 
+def pairing(A, B, k, align=None):
+    """AnCast's pairing of two annotations of sentence k (0-based): {A's variable: B's}. `align`:
+    A's alignment to pair by, when it is more than A.align (words found for a node count here)."""
+    DocumentMatch, MatchResolution, AncastSentence, _, _, _ = _ancast()
+    if not (A.concept and B.concept):
+        return {}
+    dm = DocumentMatch()
+    span = lambda al: {v: "%d-%d" % tuple(x) for v, x in al.items()}  # noqa: E731
+    ta = AncastSentence(sent=" ".join(A.words), semantic_text=A.graph, alignment=span(A.align if align is None else align),
+                        sent_num=k + 1, format="umr")
+    tb = AncastSentence(sent=" ".join(B.words), semantic_text=B.graph, alignment=span(B.align), sent_num=k + 1, format="umr")
+    if ta.invalid or tb.invalid:
+        return {}
+    res = MatchResolution(ta, tb, Cneighbor=dm.Cneighbor, sense_coefficient=dm.sense_coefficient,
+                          separate_1_and_2=dm.separate_1_and_2, use_alignment=dm.use_alignment,
+                          use_smatch_top=dm.use_smatch_top)
+    m, taken = {}, set()
+    for a, b in res.match_list01.items():
+        if a in A.concept and b in B.concept and b not in taken:
+            m[a] = b
+            taken.add(b)
+    return m
+
+
+def changes(M, B, m, back, effective, label, other_label):
+    """What annotation B of a sentence has differently from the base M, as changes of M:
+    [{key, kind, where, base, other, changes, why}].
+
+      kind, where   what differs and at which node or relation (as `differences` names them)
+      base, other   what each has there (None: nothing)
+      changes       the changes of M that make it as B has it: apply_change's operations and the
+                    document-level ones, with M's variables; a new node is named "new-<B's name>"
+                    until it is made
+      why           why no change does it (then `changes` is empty): a person changes it by hand
+      key           by which a decision about the difference is remembered: its kind, the base's
+                    variables it is at, and what each of the two has there. A change elsewhere in
+                    the sentence leaves it as it is; a change of what the base has there makes it
+                    another difference
+
+    m: {M's variable: B's}. back(v): M's name of B's node v (of any sentence), None when M has no
+    counterpart. effective: {M's variable: (first, last)}, the words M's nodes are at, found ones
+    included (M.align has only the ones somebody gave). label, other_label: a node of M, of B, of
+    any sentence as a person reads it."""
+    inv = {b: a for a, b in m.items()}
+    out = []
+
+    def add(kind, at, where, base, other, ops, why=None):
+        out.append({"key": " | ".join(str(x) for x in (kind,) + tuple(at) + (base, other)), "kind": kind, "where": where,
+                    "base": base, "other": other, "changes": [] if why else ops, "why": why})
+
+    for S, mine in ((M, True), (B, False)):
+        if S.error:
+            add("unreadable", (), "", S.error if mine else None, None if mine else S.error, [], "the graph cannot be read: %s" % S.error)
+    if M.error or B.error:
+        return out
+
+    # a node only the base has
+    for a in M.concept:
+        if a not in m:
+            add("node", (a,), M.text(a), M.text(a), None, [{"op": "delete_node", "var": a}],
+                "it is the top of the graph: change the sentence by hand" if a == M.top else None)
+
+    # the nodes both have
+    span = lambda S, x: "%d-%d %s" % (x[0], x[1], " ".join(S.words[x[0] - 1:x[1]])) if x else "0-0"  # noqa: E731
+    for a, b in m.items():
+        if M.concept[a] != B.concept[b]:
+            add("concept", (a,), M.text(a), M.concept[a], B.concept[b], [{"op": "rename_node", "var": a, "concept": B.concept[b]}])
+        theirs = B.align.get(b)
+        # words only found for the base's node are not a difference from a node given none
+        if (theirs != effective.get(a)) if theirs else (a in M.align):
+            add("alignment", (a,), M.text(a), span(M, effective.get(a)), span(B, theirs),
+                [{"op": "set_span", "var": a, "span": list(theirs) if theirs else None}])
+        xa = [(r, x) for s, r, x in M.attrs if s == a]
+        xb = [(r, x) for s, r, x in B.attrs if s == b]
+        for r in sorted({r for r, _ in xa + xb}):
+            va, vb = sorted(x for q, x in xa if q == r), sorted(x for q, x in xb if q == r)
+            if va != vb:
+                add("attribute", (a,), M.text(a), ":%s %s" % (r, " ".join(va)) if va else None, ":%s %s" % (r, " ".join(vb)) if vb else None,
+                    [{"op": "set_attribute", "var": a, "attribute": r, "value": vb[0] if vb else None}])
+
+    # nodes only the other has: those joined to one another come together, hung from a node both have
+    seen = set()
+    for first in B.concept:
+        if first in inv or first in seen:
+            continue
+        group, todo = [], [first]
+        while todo:
+            x = todo.pop(0)
+            if x in seen:
+                continue
+            seen.add(x)
+            group.append(x)
+            todo += [q for s, _, q in B.rels if s == x and q not in inv] + [s for s, _, q in B.rels if q == x and s not in inv]
+        inside = set(group)
+        name = lambda b: "new-%s" % b  # noqa: E731
+        ops, placed, used = [], set(), set()
+
+        def put(b, parent, role):
+            ops.append({"op": "add_node", "var": name(b), "concept": B.concept[b],
+                        "span": list(B.align[b]) if b in B.align else None, "parent": parent, "role": role})
+            placed.add(b)
+
+        hang = next((e for e in B.rels if (e[0] in inv and e[2] in inside) or (e[2] in inv and e[0] in inside)), None)
+        if hang is not None:
+            s, r, x = hang
+            used.add(hang)
+            if x in inside:
+                put(x, inv[s], r)
+            else:
+                put(s, inv[x], r + "-of")
+            grew = True
+            while grew:
+                grew = False
+                for e in B.rels:
+                    s, r, x = e
+                    if e in used:
+                        continue
+                    if s in placed and x in inside and x not in placed:
+                        put(x, name(s), r)
+                    elif x in placed and s in inside and s not in placed:
+                        put(s, name(x), r + "-of")
+                    else:
+                        continue
+                    used.add(e)
+                    grew = True
+            for b in group:
+                if b in placed:
+                    ops += [{"op": "set_attribute", "var": name(b), "attribute": r, "value": x} for s, r, x in B.attrs if s == b]
+            ref = lambda x: name(x) if x in placed else inv.get(x)  # noqa: E731
+            for e in B.rels:
+                s, r, x = e
+                if e not in used and (s in inside or x in inside) and ref(s) and ref(x):
+                    ops.append({"op": "add_relation", "source": ref(s), "role": r, "target": ref(x)})
+        under = (inv[hang[0]] if hang[0] in inv else inv[hang[2]],) if hang is not None else ()
+        add("node", under, B.text(group[0]), None, ", ".join(B.text(b) for b in group), ops,
+            None if hang is not None else "it is joined to no node the base has: change the sentence by hand")
+
+    if M.top and B.top and m.get(M.top) != B.top:
+        add("top", (), "", M.text(M.top), B.text(B.top), [], "the top of a graph is not changed by a change: change the sentence by hand")
+
+    # the relations between nodes both have (one with a node only one has goes with that node)
+    rels_m, rels_b, told = set(M.rels), set(B.rels), set()
+    for s, r, x in M.rels:
+        if s not in m or x not in m or (m[s], r, m[x]) in rels_b:
+            continue
+        where = "%s → %s" % (M.text(s), M.text(x))
+        other = sorted(q for p, q, o in B.rels if p == m[s] and o == m[x] and (s, q, x) not in rels_m)
+        if other:
+            add("role", (s, x), where, ":" + r, ":" + other[0], [{"op": "delete_relation", "source": s, "role": r, "target": x},
+                                                       {"op": "add_relation", "source": s, "role": other[0], "target": x}])
+            told.add((m[s], other[0], m[x]))
+        else:
+            add("relation", (s, x), where, ":" + r, None, [{"op": "delete_relation", "source": s, "role": r, "target": x}])
+    for s, r, x in B.rels:
+        if s in inv and x in inv and (inv[s], r, inv[x]) not in rels_m and (s, r, x) not in told:
+            add("relation", (inv[s], inv[x]), "%s → %s" % (M.text(inv[s]), M.text(inv[x])), None, ":" + r,
+                [{"op": "add_relation", "source": inv[s], "role": r, "target": inv[x]}])
+
+    # the document-level relations
+    def doc_op(what, g, x, r, y):
+        # (author :<strength> <event>) is written from the event's modal strength, and changed there
+        if g == "modal" and x == "author":
+            return [{"op": "set_attribute", "var": y, "attribute": "modstr", "value": None if what == "delete" else r}]
+        return [{"op": "%s_doc_relation" % what, "group": g, "source": x, "relation": r, "target": y}]
+
+    theirs = [(g, back(x), r, back(y), x, y) for g, x, r, y in B.relations]
+    have = set(M.relations)
+    there = {(g, x, r, y) for g, x, r, y, _, _ in theirs}
+    only_b = [q for q in theirs if None in (q[1], q[3]) or q[:4] not in have]
+    relabel = {(g, x, y): r for g, x, r, y, _, _ in only_b if x is not None and y is not None}
+    for g, x, r, y in M.relations:
+        if (g, x, r, y) in there:
+            continue
+        where = "%s: %s → %s" % (g, label(x), label(y))
+        if (g, x, y) in relabel:
+            r2 = relabel.pop((g, x, y))
+            add("document-label", (g, x, y), where, ":" + r, ":" + r2, doc_op("set", g, x, r2, y))
+        else:
+            add("document", (g, x, y), where, ":" + r, None, doc_op("delete", g, x, r, y))
+    for g, x, r, y, ox, oy in only_b:
+        if x is None or y is None:
+            add("document", (g, ox, oy), "%s: %s → %s" % (g, other_label(ox), other_label(oy)), None, ":" + r, [],
+                "one of its nodes has no counterpart in the base: add the node first, or change the sentence by hand")
+        elif relabel.get((g, x, y)) == r:
+            add("document", (g, x, y), "%s: %s → %s" % (g, label(x), label(y)), None, ":" + r, doc_op("add", g, x, r, y))
+    return out
+
+
 class Comparison:
     def __init__(self, annotations):
         self.names, self.sents = [], {}
@@ -274,6 +469,61 @@ class Comparison:
         self.n = n
         self.pairs = {(a, b): Pair(self.sents[a], self.sents[b])
                       for k, a in enumerate(self.names) for b in self.names[k + 1:]}
+        # the document being moderated against an annotator's: {(annotator, sentence): (what the
+        # moderated sentence was, AnCast's pairing of it with the annotator's)}
+        self.kept = {}
+
+    def _against(self, j, other, moderated):
+        """{the moderated document's variable: `other`'s}, for sentence j as it is now."""
+        M, effective = moderated(j)
+        was = (M.graph, tuple(sorted(effective.items())))
+        hit = self.kept.get((other, j))
+        if not hit or hit[0] != was:
+            hit = self.kept[(other, j)] = (was, pairing(M, self.sents[other][j], j, effective))
+        return hit[1]
+
+    def against(self, i, other, moderated):
+        """What `other` has differently in sentence i from the document being moderated, as changes
+        of it (`changes`), and `other`'s own annotation of the sentence with the moderated
+        document's names for the nodes both have. moderated(j): the document's sentence j as it is
+        now, (Sentence, {variable: the words it is at})."""
+        i = int(i)
+        if other not in self.sents:
+            raise ValueError("no annotation by %s is being compared" % other)
+        M, effective = moderated(i)
+        B = self.sents[other][i]
+        m = self._against(i, other, moderated)
+
+        def sentence_of(v):
+            k = VAR.match(str(v))
+            j = int(k.group(1)) - 1 if k else -1
+            return j if 0 <= j < self.n else None
+
+        def back(v):
+            j = sentence_of(v)
+            if j is None:
+                return None if VAR.match(str(v)) else v         # a constant is what it is
+            return {b: a for a, b in self._against(j, other, moderated).items()}.get(v)
+
+        def label(v):
+            j = sentence_of(v)
+            return moderated(j)[0].text(v) if j is not None else str(v)
+
+        def other_label(v):
+            j = sentence_of(v)
+            return self.sents[other][j].text(v) if j is not None else str(v)
+
+        # the other's text, read beside the base: its paired variables under the base's names
+        names = {}
+        for j in sorted({j for j in [i] + [sentence_of(v) for _, x, _, y in B.relations for v in (x, y)] if j is not None}):
+            mine = set(moderated(j)[0].concept)
+            paired = {b: a for a, b in self._against(j, other, moderated).items()}
+            for b in self.sents[other][j].concept:
+                names[b] = paired.get(b) or (b + "_" if b in mine else b)
+        token = re.compile(r"(?<![\w-])(%s)(?![\w-])" % "|".join(re.escape(v) for v in sorted(names, key=len, reverse=True))) if names else None
+        fix = lambda text: token.sub(lambda mt: names[mt.group(1)], text) if token else text  # noqa: E731
+        return {"items": changes(M, B, m, back, effective, label, other_label),
+                "text": {"graph": fix(B.graph), "document": fix(B.doc)}}
 
     def pair(self, a, b):
         if (a, b) not in self.pairs:
