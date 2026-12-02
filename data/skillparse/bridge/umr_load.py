@@ -17,9 +17,10 @@ alignments already count characters is read as it is. English words are the toke
 """
 import os
 import re
-import sys
 
 import penman
+
+from common import UMR_LISTS
 
 
 def _key(nid):
@@ -139,7 +140,7 @@ def discourse_relations():
     """UMR's discourse relations (the "discourse relations" group of SP_and_Discourse.csv), and the
     reified ones the discourse skill writes."""
     import csv
-    path = os.path.join(sys.modules["sp_bridge"].UMR_LISTS, "SP_and_Discourse.csv")
+    path = os.path.join(UMR_LISTS, "SP_and_Discourse.csv")
     out, group = set(), ""
     try:
         with open(path, encoding="utf-8") as f:
@@ -400,7 +401,7 @@ class Loader:
         from umroutputhandler import same_nodes
         self.merged += ["snt%d %s=%s" % (i + 1, a, b) for a, b in same_nodes(list(self.ep["nodes"].values())).items()]
         refs = {}
-        # a sent_type leaf "0.1B" is named "0.1" (sp_bridge.ref_id); a step's first node is the step
+        # a sent_type leaf "0.1B" is named "0.1" (common.ref_id); a step's first node is the step
         # ("3:0.1", as the document wave's table names it), another node of it "3:0.1/<var>"
         for var, nid in self.where.items():
             refs[var] = "%d:%s" % (sent.index, sp_ref(nid))
@@ -438,7 +439,7 @@ class Loader:
             def __enter__(self):
                 self.saved = {w: (wave.max_depth, wave.max_nodes) for w, wave in engine.waves.items()}
                 engine.loading = True
-                self.partial, engine.partial = engine.partial, True       # sp_bridge._as_they_are
+                self.partial, engine.partial = engine.partial, True       # Worktree._as_they_are
                 for wave in engine.waves.values():
                     wave.max_depth = wave.max_nodes = None
 

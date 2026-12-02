@@ -39,7 +39,7 @@ site's files now: nothing here is built from another repository.
 
 ## How a skill runs
 
-Each skill runs as SkillParseUMR's `src/skill_callable.py` runs it (`js/skillparse/models.js`, `data/skillparse/bridge/sp_bridge.py`):
+Each skill runs as SkillParseUMR's `src/skill_callable.py` runs it (`js/skillparse/models.js`, `data/skillparse/bridge/runner.py`):
 
 - `kind: jev` (`sent_type`): its closed questions go to Jev through OpenRouter (`typesafe/jev-1.13`).
 - `kind: agent` (every other model skill): `skill.md` filled in and split at `## Input` behind the
@@ -62,8 +62,32 @@ engine and the open document's sentences); the model does not see that parameter
 
 ## bridge/
 
-- `sp_bridge.py` runs a registry one node at a time for the page, hands the page each sentence's
-  graph as nodes and edges, and fills in alignments the output left at `0-0` on export.
+The page's Python, one module per job. The page calls `sp_bridge.call(method, json)`; `sp_bridge.METHODS`
+is every method it may call.
+
+| module | what it does |
+| --- | --- |
+| `sp_bridge.py` | the entry point `call`, the list of methods, `Session` (documents, skill files, the comparison) |
+| `registry_engine.py` | the open document's engine: the parts below put together into one class |
+| `runner.py` | runs a registry one step at a time: a step is asked, answered, checked, confirmed or corrected |
+| `worktree.py` | what a wave reads of the document and of the waves before it (`worktree`, a sentence's node table) |
+| `output.py` | the steps assembled: the `.umr`, a sentence's graph as nodes and edges, the tree as text |
+| `kept.py` | the snapshot the browser keeps and puts back, the training examples, the export |
+| `tools.py` | a skill's tools: found, described for the model, run for a step |
+| `panel.py` | the right pane's skills (`user_panel`), and a whole document generated in one answer |
+| `relations.py` | the document-level relations changed by hand, and following a node whose step changed |
+| `changes.py` | changes of a graph: previewed with every difference marked, then applied |
+| `flags.py` | where a sentence's annotation is likely to need a look (expert mode) |
+| `documents.py` | the documents under `/sp/docs`: a text or a `.umr` made into one |
+| `prompts.py` | what a model is given: the system prompt, input values, a hint, the retry note |
+| `common.py` | paths, the names of waves and skills, step ids, JSON values |
+
+Assembling a graph reads every sentence of the document. While the page only reads (`sp_bridge.READS`), the
+assembled document is kept from one call to the next; any call that may change a step throws it away first.
+
+`python3 -m unittest discover -s test/python` (part of `npm test`) runs the bridge without a browser or a model,
+through `scripts/local_bridge.py`.
+
 - `umr_load.py` turns a whole graph into the steps the registry would have built (sent_type, then
   the step of the node's kind with one placeholder per child), so every step can be run again. A
   `.umr` file's annotation, wave 0's generated sentence and a sentence after a local change all

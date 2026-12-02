@@ -23,7 +23,7 @@ When rule 2 or 3 finds no conceiver, the tool falls back to the author; the guid
 as `null-conceiver` (the tool's own name for one). A node without a strength (an entity, an
 event inside a noun phrase, an apposition's identity-91) gets nothing.
 
-Input: the document wave's `sentences` (sp_bridge.py's RegistryEngine._table), the current
+Input: the document wave's `sentences` (bridge/worktree.py: Worktree._table), the current
 sentence last; a predicate's row has "modstr" and "roles" ({role: node}).
 """
 AGENTS = ("ARG0", "actor", "experiencer", "causer")

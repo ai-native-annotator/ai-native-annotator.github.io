@@ -9,8 +9,9 @@ Each gold document (all the Chinese ones, the first 25 English ones, 40 sentence
 loaded into the steps as the page loads a .umr file, in plain Python (no browser, no model); the
 snapshot holds its exported .umr, each sentence's drawn graph and the names of its nodes.
 """
-import json, os, shutil, sys, tempfile, zipfile, hashlib
-repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import hashlib, json, os, sys
+import local_bridge
+repo = local_bridge.REPO
 n_en = 25
 
 
@@ -31,23 +32,11 @@ def compare(before, after):
 if len(sys.argv) == 3:
     sys.exit(compare(sys.argv[1], sys.argv[2]))
 out = sys.argv[1]
-base = os.path.join(repo, "data", "skillparse")
-fs = tempfile.mkdtemp(prefix="sp-")
-m = json.load(open(os.path.join(base, "MANIFEST.json")))
-for dest, src in m["files"].items():
-    d = os.path.join(fs, dest); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copyfile(os.path.join(base, src), d)
-for v in m["vendor"]:
-    zipfile.ZipFile(os.path.join(base, v)).extractall(os.path.join(fs, "vendor"))
-os.environ["SP_FS"] = fs
-os.environ["SP_RESOURCES"] = os.path.join(base, "resources")
-sys.path.insert(0, os.path.join(fs, "bridge"))
-import sp_bridge as B
+base = local_bridge.BASE
+call = local_bridge.load()
+B = local_bridge.bridge()
 RULE = "#" * 80
 res = {}
-def call(method, **a):
-    r = json.loads(B.call(method, json.dumps(a)))
-    if "error" in r: raise RuntimeError(method + ": " + r["error"] + "\n" + r.get("trace", ""))
-    return r["ok"]
 for lang, sid, limit in (("zh", "web-zh", 10**9), ("en", "web-en", n_en)):
     gold = json.load(open(os.path.join(base, "resources", "gold", lang, "gold.json")))
     docs = {}

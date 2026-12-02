@@ -6,7 +6,7 @@
 - 每个 skill 跑完之后，下一步起哪些 skill；
 - 整篇文档分几波处理。
 
-页面的 Python（`data/skillparse/bridge/sp_bridge.py`）读这个文件，一步一步地跑：每一步由人点了才运行，
+页面的 Python（`data/skillparse/bridge/`，一步怎么跑在 `runner.py`）读这个文件，一步一步地跑：每一步由人点了才运行，
 跑完由人确认，之后才建它的子节点里的下一步。
 
 > 解析和加载时检查在 `engine/registry.py`（`Registry.load`、`evaluate`、`holds`）；一步怎么跑、

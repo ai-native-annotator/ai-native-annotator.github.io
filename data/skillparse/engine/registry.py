@@ -4,7 +4,7 @@ Registry.load() reads the file into Wave / Skill / Rule objects and runs every
 load-time check of REGISTRY.md section 7. All problems are collected and
 raised together as one RegistryError, so a broken file is fixed in one go.
 
-At run time the page's Python (bridge/sp_bridge.py) uses:
+At run time the page's Python (bridge/runner.py, bridge/worktree.py) uses:
     evaluate(expr, names, position)   the value of an expression
     holds(rule, names)                whether a rule's `when` is true
 
