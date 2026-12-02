@@ -45,13 +45,13 @@ READS = frozenset((
     "boot", "docs", "read_file", "iaa_open", "iaa_sentence",
     "describe", "items", "episode", "node", "next_step",
     "graph", "render", "export", "training", "snapshot",
-    "sentence_flags", "flag_counts", "sentence_tools", "tool_result", "doc_nodes", "preview_changes",
+    "sentence_flags", "flag_counts", "sentence_tools", "tool_result", "tool_specs", "doc_nodes", "preview_changes",
 ))
 # Every method the page may call (js: py(method, args)); test/python-contract.test.mjs holds the
 # page to this list, and this list to what the page uses.
 METHODS = READS | frozenset((
     "import_doc", "open", "iaa_take", "write_file",
-    "start", "step", "answer", "tool", "complete", "fail", "confirm", "reset", "set_output", "set_window", "restore",
+    "start", "step", "answer", "tool", "call_tool", "complete", "fail", "confirm", "reset", "set_output", "set_window", "restore",
     "panel_start", "panel_tool", "panel_complete", "distribute_generated", "apply_changes",
     "add_doc_relation", "change_doc_relation",
 ))

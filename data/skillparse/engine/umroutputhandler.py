@@ -96,7 +96,7 @@ def assemble(annotation, steps, relations, fill_alignments=False):
         # fill_alignments: for every sentence, or a list saying it per sentence (a sentence whose
         # alignment has been settled is not guessed at again)
         fill = fill_alignments[i] if isinstance(fill_alignments, (list, tuple)) else fill_alignments
-        added = _fill_alignments(align, g.concepts, sent.tokenized_text, annotation.lang) if fill else []
+        added = _fill_alignments(align, g.concepts, sent.tokenized_text, annotation.lang, g.near) if fill else []
         prov = {u.var: {"node": node_id, "skill": g.nodes[node_id]["skill"], "var": local}
                 for node_id, f in g.frags.items() for local, u in f.local.items()}
         for node_id, f in g.frags.items():
@@ -150,32 +150,76 @@ ABSTRACT = re.compile(r"^(and|or|but|person|thing|name|sentence|have-.*-9\d|.*-9
                       r"consecutive|contrast-91|multi-sentence|empty)$")
 
 
-def _fill_alignments(align, concepts, words, lang):
+def _fill_alignments(align, concepts, words, lang, near=None):
     """Give every variable aligned 0-0 whose concept is written in the sentence the position of
-    those words (the first such place no other variable already has). Abstract concepts, names and
-    entity types stay 0-0. `align` is changed in place; returns [(variable, "first-last")] added."""
-    used = set()
-    for _, a in align:
+    those words. Abstract concepts, names and entity types stay 0-0.
+
+    A concept written at one place takes it. One written at several places (a repeated word) takes
+    the place nearest to the words of its neighbours in the graph, among the places no other
+    variable has: nearest to its own children as the graph is written (what modifies a word stands
+    next to it), then to its parents (which two nodes of the same word may share). `near` is
+    ({variable: its children}, {variable: its parents}). The variable with the most neighbours
+    already placed is decided first, so that what is known settles what is not. With no neighbour
+    placed, it takes the first free place.
+
+    `align` is changed in place; returns [(variable, "first-last")] added, in align's order."""
+    below, above = near or ({}, {})
+    used, pos = set(), {}
+    for var, a in align:
         lo, hi = (int(x) for x in a.split("-"))
         if lo:
             used.update(range(lo, hi + 1))
-    added = []
+            pos[var] = (lo, hi)
+    pending = {}                    # variable -> (its place in align, the places its concept is written)
     for k, (var, a) in enumerate(align):
         concept = concepts.get(var, "")
         lemma = re.sub(r"-\d+$", "", concept.strip('"'))
         if a != "0-0" or not lemma or ABSTRACT.match(concept):
             continue
-        span = _find(words, lemma, used, lang)
-        if span:
-            used.update(range(span[0], span[1] + 1))
-            align[k] = (var, "%d-%d" % span)
-            added.append(align[k])
-    return added
+        places = _places(words, lemma, lang)
+        if places:
+            pending[var] = (k, places)
+    added = {}
+
+    def take(var, span):
+        k, _ = pending.pop(var)
+        used.update(range(span[0], span[1] + 1))
+        pos[var] = span
+        align[k] = (var, "%d-%d" % span)
+        added[k] = align[k]
+
+    def free(places):
+        return [s for s in places if not any(x in used for x in range(s[0], s[1] + 1))] or places
+
+    def far(span, placed):
+        """How far a place is from the nearest of these places (their middles); 0 with none."""
+        return min(abs((span[0] + span[1]) - (lo + hi)) for lo, hi in placed) / 2.0 if placed else 0
+
+    for var in [v for v, (_, places) in pending.items() if len(places) == 1]:
+        take(var, pending[var][1][0])
+    while pending:
+        best = None
+        for var, (k, places) in pending.items():
+            kids = [pos[n] for n in below.get(var, ()) if n in pos]
+            parents = [pos[n] for n in above.get(var, ()) if n in pos]
+            if not kids and not parents:
+                continue
+            ranked = sorted(free(places), key=lambda s: (far(s, kids), far(s, parents), s))
+            choice = (-(len(kids) + len(parents)), k, var, ranked[0])
+            if best is None or choice < best:
+                best = choice
+        if best is None:            # nothing near it is placed: the first free place
+            var = min(pending, key=lambda v: pending[v][0])
+            take(var, free(pending[var][1])[0])
+        else:
+            take(best[2], best[3])
+    return [added[k] for k in sorted(added)]
 
 
-def _find(words, lemma, used, lang):
-    """1-based (first, last) of the words that spell lemma (one word, or several run together in
-    Chinese), preferring a place nobody has."""
+def _places(words, lemma, lang):
+    """Every 1-based (first, last) where the words spell lemma: one word (the same word, the same
+    stem, or in a language with endings a word that starts with it), or several run together in
+    Chinese."""
     low = [w.lower() for w in words]
     target = lemma.lower()
     hits = []
@@ -189,8 +233,16 @@ def _find(words, lemma, used, lang):
                 break
             if not target.startswith(s.replace(" ", "-") if lang != "zh" else s) and s != target:
                 break
-    free = [h for h in hits if not any(k in used for k in range(h[0], h[1] + 1))]
-    return (free or hits or [None])[0]
+    return hits
+
+
+def places_of(concept, words, lang):
+    """The places a concept is written in a sentence ([(first, last)], 1-based), for a person
+    choosing between them; none for a concept no word of the sentence is."""
+    lemma = re.sub(r"-\d+$", "", str(concept).strip('"'))
+    if not lemma or ABSTRACT.match(str(concept)):
+        return []
+    return _places(words, lemma, lang)
 
 
 def _stem(w):
@@ -436,6 +488,8 @@ class _SentenceGraph:
         self.strength = []          # (_UNode, modal strength), taken out of the sentence graph
         self.modal = []             # (var, modal strength) of the nodes render() wrote
         self.concepts = {}          # var -> concept of the nodes render() wrote
+        # ({var: its children}, {var: its parents}) as the graph is written, of the nodes render() wrote
+        self.near = ({}, {})
         if self.kids.get(None):
             self._walk(self.kids[None][0], None, None)
         for f in self.frags.values():
@@ -674,6 +728,8 @@ class _SentenceGraph:
             triples += [(u.var, ":" + role, value) for role, value in u.attrs]
             for role, d in u.edges:
                 triples.append((u.var, ":" + role, d.var))
+                self.near[0].setdefault(u.var, []).append(d.var)
+                self.near[1].setdefault(d.var, []).append(u.var)
                 queue.append(d)
         try:
             text = penman.encode(penman.Graph(triples, top=top.var), indent=4)

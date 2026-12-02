@@ -438,7 +438,7 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .fx-umr-help { margin-bottom: 4px; }
 .fx-tok.on { background: var(--hi-soft); box-shadow: 0 -2px 0 var(--hi) inset; border-radius: 2px; }
 .fx-pop-note { font-size: 12px; color: var(--muted); padding: 2px 4px 6px; max-width: 24em; display: grid; gap: 2px; }
-.fx-pop-where { color: var(--ink); font-weight: 600; }
+.fx-pop-where { color: var(--ink); font-weight: 600; font-feature-settings: 'calt' 0; }
 .graph-svg .editable { cursor: text; }
 .graph-svg .editable:hover { text-decoration: underline; fill: var(--accent); }
 .fx-pop { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius-sm); box-shadow: var(--shadow-md); padding: 4px; }
@@ -450,6 +450,41 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .fx-flag-kind { color: var(--muted); }
 .fx-flag.doubt .fx-flag-kind { color: var(--hi); font-weight: 600; }
 .fx-flagged { margin-left: auto; color: var(--hi); font-size: 11px; white-space: nowrap; }
+/* words nobody chose, of a repeated word: the places it could be, one of them picked */
+.fx-umr .fx-concept.auto { text-decoration-style: dashed; text-decoration-color: var(--hi); }
+.fx-pick { display: grid; gap: 3px; padding: 6px; max-width: 34em; }
+.fx-place { display: flex; gap: 6px; align-items: baseline; justify-content: flex-start; text-align: left; white-space: nowrap; overflow: hidden; }
+.fx-place.now { border-color: var(--accent); }
+.fx-place-k { font-family: var(--mono); color: var(--muted); min-width: 2.5em; }
+.fx-place-ctx { color: var(--muted); }
+.fx-confirm-align { justify-self: start; padding: 0; }
+/* a person's own tool calls */
+.fx-tool-form { display: grid; gap: 6px; margin-top: 8px; padding: 8px 10px; }
+.fx-tool-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fx-tool-fields { display: flex; gap: 8px 12px; flex-wrap: wrap; }
+.fx-tool-field { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.fx-tool-arg { width: 14em; font-size: 12px; } .fx-tool-arg[type="number"] { width: 5em; }
+.fx-tool-out { display: grid; gap: 4px; }
+.fx-tool-out .block, .fx-tools-list .block { max-height: 22em; overflow: auto; }
+/* the whole document: its text above, the relations that reach across sentences below */
+.fx-whole { margin: 6px 10px 2px; align-self: flex-start; }
+.fx-whole[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.fx-main.whole { overflow: hidden; }
+.fx-article { flex: 0 1 auto; max-height: 44%; min-height: 6em; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; background: var(--panel-2); }
+.fx-art-row { display: flex; gap: 8px; align-items: baseline; }
+.fx-art-row .fx-sentence { font-size: 14.5px; line-height: 1.75; }
+.fx-art-row.new .fx-sentence { color: var(--muted); }
+.fx-art-num { min-width: 1.8em; padding: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--faint); }
+.fx-article.picking .fx-tok { cursor: crosshair; } .fx-article.picking .fx-tok:hover { background: var(--accent-soft); }
+.fx-doc-below { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.fx-doc-rels .fx-rel { border-radius: 4px; padding: 2px 4px; }
+.fx-doc-rels .fx-rel:hover, .fx-rel.on { background: var(--hi-soft); }
+.fx-rel-at { padding: 0; min-width: 3em; text-align: left; color: var(--faint); }
+.fx-rel-count { color: var(--faint); }
+.fx-end-pick { display: inline-flex; gap: 4px; padding: 2px; border-radius: 6px; border: 1px dashed transparent; }
+.fx-end-pick.active { border-color: var(--accent); background: var(--accent-soft); }
+.fx-end-pick .fx-end-where { max-width: 7em; } .fx-end-pick .fx-end-what { max-width: 13em; }
+.fx-doc-umr-head { font-size: 12px; color: var(--muted); margin: 8px 0 2px; }
 
 /* moderate: the sentences, and two annotations side by side */
 body[data-mode="moderate"] .focus { grid-template-columns: minmax(200px, 270px) minmax(0, 1fr); }

@@ -51,8 +51,8 @@ class Output:
 
     def settle_alignment(self, i, only=None, keep=None):
         """Sentence i's alignment is settled, once: a node with no words of its own whose concept is
-        written in the sentence takes those words (umroutputhandler._fill_alignments: the first such
-        place no other node has), and keeps them. They are written on the node, in the step that
+        written in the sentence takes those words (umroutputhandler._fill_alignments: of a repeated
+        word, the place nearest to the words of the node's neighbours in the graph), and keeps them. They are written on the node, in the step that
         made it, as `found` beside its `span` (which goes on saying that nobody gave it words: two
         such nodes are still two nodes). So they no longer depend on the concept staying what it
         is; and from then on nothing of this sentence is guessed again: a node that has no words
@@ -113,7 +113,7 @@ class Output:
         concept, alignment (and the words there) and the step that made it; the edges between
         variables; the attributes (constants); and the sentence's document-level relations."""
         import penman
-        from umroutputhandler import EMPTY, _align, umr_blocks
+        from umroutputhandler import EMPTY, _align, places_of, umr_blocks
         parts = self._assembled(auto_align)
         sent, part = self.doc.sents[int(i)], parts[int(i)]
         align, prov = dict(part["align"]), part["provenance"]
@@ -141,13 +141,30 @@ class Output:
             # when the sentence's alignment was settled (then they are kept on the step's node: settled)
             kept = self._graph_node(made.get(p.get("node") or ""), p.get("var")) if not p.get("unfilled") else None
             settled = bool(kept and kept.get("found")) and a != "0-0" and _align(kept.get("span")) == "0-0"
-            res["nodes"].append({"var": v, "concept": concept, "align": a, "auto": v in added or settled, "settled": settled,
-                                 "words": " ".join(tokens[lo - 1:hi]) if lo > 0 else "",
-                                 "node": p.get("node"), "skill": p.get("skill"), "local": p.get("var"),
-                                 "unfilled": bool(p.get("unfilled"))})
+            auto = v in added or settled
+            node = {"var": v, "concept": concept, "align": a, "auto": auto, "settled": settled,
+                    "words": " ".join(tokens[lo - 1:hi]) if lo > 0 else "",
+                    "node": p.get("node"), "skill": p.get("skill"), "local": p.get("var"),
+                    "unfilled": bool(p.get("unfilled"))}
+            if auto:
+                # words nobody chose, of a word the sentence has more than once: the places it could
+                # be, for a person to say which (the place it has now among them)
+                places = sorted({tuple(s) for s in places_of(concept, tokens, self.doc.lang)} | self._written(tokens, lo, hi))
+                if len(places) > 1:
+                    node["places"] = [list(s) for s in places]
+            res["nodes"].append(node)
         res["edges"] = [{"src": a, "role": r.lstrip(":"), "tgt": b} for a, r, b in g.edges()]
         res["attrs"] = [{"var": a, "role": r.lstrip(":"), "value": str(b)} for a, r, b in g.attributes()]
         return res
+
+    @staticmethod
+    def _written(tokens, lo, hi):
+        """Every place the words tokens[lo..hi] (1-based) are written in the sentence, their own included."""
+        if lo <= 0:
+            return set()
+        low = [t.lower() for t in tokens]
+        words = low[lo - 1:hi]
+        return {(a + 1, a + len(words)) for a in range(len(low) - len(words) + 1) if low[a:a + len(words)] == words}
 
     def _phrase(self, parts, var):
         """A variable as a person reads it: the words it is aligned to, else its concept; a constant

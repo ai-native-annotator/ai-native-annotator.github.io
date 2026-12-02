@@ -20,6 +20,9 @@ class Flags:
           role       a numbered role the event's roleset does not list
           no-aspect  an event without an aspect
           unaligned  a node with a concept of its own that is aligned to no word
+          guessed    a node whose words nobody chose (they were found from its concept) and whose
+                     word the sentence has more than once: `places` [[first, last]] it could be,
+                     for a person to say which
           no-time    an event no temporal relation of the sentence mentions
         """
         from umroutputhandler import ABSTRACT
@@ -28,10 +31,10 @@ class Flags:
         flags = []
         by_var = {n["var"]: n for n in g["nodes"]}
 
-        def flag(kind, var=None, note=""):
+        def flag(kind, var=None, note="", **more):
             n = by_var.get(var) or {}
-            flags.append({"kind": kind, "var": var if var in by_var else None,
-                          "text": (self._words(n) or n.get("concept") or "") if n else "", "note": str(note)[:300]})
+            flags.append(dict({"kind": kind, "var": var if var in by_var else None,
+                               "text": (self._words(n) or n.get("concept") or "") if n else "", "note": str(note)[:300]}, **more))
 
         for n in self._steps(GENERATE_WAVE, i):
             for d in n.get("doubts") or []:
@@ -74,6 +77,8 @@ class Flags:
                 flag("no-aspect", v)
             if event and n.get("skill") == "predicate" and v not in timed:
                 flag("no-time", v)
+            if n.get("places"):
+                flag("guessed", v, " · ".join("%d" % a if a == b else "%d-%d" % (a, b) for a, b in n["places"]), places=n["places"])
             if n["align"] == "0-0" and concept != "name" and not ABSTRACT.match(concept) and not event:
                 flag("unaligned", v)
             elif n["align"] == "0-0" and event:

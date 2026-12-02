@@ -354,6 +354,114 @@ const check = (label, ok, extra = '') => {
   check('a relation to an earlier sentence can be added while that sentence still has a step to do',
     /\(s1x :subset-of s2x\)/.test(await page.textContent('.fx-umr pre')), await page.textContent('#toast'));
 
+  // ---- a person's own tool calls, in expert mode
+  // (the block was opened for an earlier sentence, and stays as it was left)
+  if (!(await page.evaluate(() => document.querySelector('.fx-tools').open))) await page.locator('.fx-tools > summary').click();
+  await page.waitForSelector('.fx-tool-form');
+  const offered = await page.$$eval('.fx-tool-pick option', (e) => e.map((x) => x.value));
+  await page.selectOption('.fx-tool-pick', 'propbank_lookup');
+  check("under a sentence's tool calls, a person can call the procedure's tools: they are listed, and the document's language is filled in",
+    ['propbank_lookup', 'search_annotations', 'search_guidelines'].every((x) => offered.includes(x)) && (await page.inputValue('.fx-tool-arg[data-arg="language"]')) === 'zh', offered.join());
+  await page.click('.fx-tool-call');
+  check('a parameter the tool needs is asked for', /lemmas/.test(await page.textContent('.fx-tool-form .err')) && !(await page.$('.fx-asked')));
+  await page.fill('.fx-tool-arg[data-arg="lemmas"]', '吃, 喝');
+  await page.locator('.fx-tool-arg[data-arg="lemmas"]').press('Enter');
+  await page.waitForSelector('.fx-asked', { timeout: 60000 });
+  check('the answer is what the model would get, marked as asked by hand; the sentence on screen stays (Enter in the form is not "next sentence")',
+    /propbank_lookup\(\{"lemmas":\["吃","喝"\],"language":"zh"\}\)/.test(await page.textContent('.fx-asked summary')) && /手动/.test(await page.textContent('.fx-asked summary'))
+      && /吃/.test(await page.textContent('.fx-asked')) && /第 2 句/.test(await page.textContent('.fx-title')), (await page.textContent('.fx-asked')).slice(0, 200));
+  await page.locator('.fx-tools > summary').click();
+
+  // ---- the whole document: its text, and the relations that reach across sentences
+  await page.click('.fx-whole');
+  await page.waitForSelector('.fx-article');
+  check('"全文" shows the whole text in the middle, a line a sentence',
+    (await page.$$eval('.fx-article .fx-art-row', (e) => e.length)) === 14 && (await page.getAttribute('.fx-whole', 'aria-pressed')) === 'true'
+      && /全文/.test(await page.textContent('.fx-title')) && (await page.$('.fx-sentences li[aria-selected="true"]')) === null);
+  const groups = await page.$$eval('.fx-doc-rels .fx-rel-name', (e) => e.map((x) => x.textContent.replace(/\s*\d+$/, '')));
+  const rows = await page.$$eval('.fx-doc-rels .fx-rel', (e) => e.map((x) => x.textContent));
+  check('below it, every temporal and coreference relation of the document, each saying its sentence; the modal ones stay in their sentences',
+    groups.join() === '时间,共指' && rows.length >= 14 && rows.every((r) => /^句\d+/.test(r)) && !rows.some((r) => /affirmative/.test(r)), `${groups.join()} | ${rows.length} | ${rows[0]}`);
+  // (two relations join these two nodes: the one the model wrote, and the one added above)
+  const rel = page.locator('.fx-doc-rels .fx-rel[data-a="s1x"][data-b="s2x"]').last();
+  await rel.hover();
+  const lit = await page.$$eval('.fx-article .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`));
+  check('pointing at a relation marks the words of both its ends in the text', lit.some((x) => x.startsWith('1:')) && lit.some((x) => x.startsWith('2:')) && lit.every((x) => /^[12]:/.test(x)), lit.join(' '));
+  await page.locator('.fx-article .fx-sentence[data-s="2"] .fx-tok.on').first().hover();
+  const marked = await page.$$eval('.fx-doc-rels .fx-rel.on', (e) => e.map((x) => `${x.dataset.a}>${x.dataset.b}`));
+  check('and pointing at a word marks the relations it is in', marked.includes('s1x>s2x') && marked.every((x) => /s2x/.test(x)), marked.join(' '));
+  await rel.locator('select').selectOption('same-event');
+  await settled();
+  await page.waitForSelector('.fx-doc-rels .fx-rel[data-a="s1x"][data-b="s2x"]');
+  check("a relation's label is changed there as in a sentence, and the view stays", /\(s1x :same-event s2x\)/.test(await exported()) && !!(await page.$('.fx-article')));
+  await page.locator('.fx-doc-rels .fx-rel-add > summary').click();
+  await page.waitForSelector('.fx-end-pick.active');
+  await page.locator('.fx-article .fx-sentence[data-s="3"] .fx-tok').first().click();
+  await page.locator('.fx-article .fx-sentence[data-s="6"] .fx-tok').first().click();
+  const ends = await page.$$eval('.fx-end-pick .fx-end-what', (e) => e.map((x) => x.value));
+  check('a new relation takes its ends from words clicked in the text, one after the other', ends.join() === 's3x,s6x', ends.join());
+  await page.locator('.fx-doc-rels .fx-rel-form > select').nth(1).selectOption('after');
+  await page.click('.fx-rel-add-doc');
+  await settled();
+  await page.waitForSelector('.fx-doc-rels .fx-rel[data-a="s3x"][data-b="s6x"]');
+  const sixth = (await exported()).split('# :: snt6')[1].split('# :: snt7')[0];
+  check('and is kept with the later of its two sentences', /\(s3x :after s6x\)/.test(sixth) && /^句6/.test(await page.textContent('.fx-doc-rels .fx-rel[data-a="s3x"][data-b="s6x"]')), sixth.slice(-200));
+  await page.click('.fx-doc-rels .fx-rel[data-a="s3x"][data-b="s6x"] .fx-rel-del');
+  await settled();
+  await page.waitForFunction(() => !document.querySelector('.fx-doc-rels .fx-rel[data-a="s3x"][data-b="s6x"]'));
+  check('a relation is removed there too', !/\(s3x :after s6x\)/.test(await exported()));
+  check("the document's UMR is there, closed", await page.evaluate(() => { const d = document.querySelector('.fx-doc-umr'); return !!d && !d.open && !d.querySelector('pre'); }));
+  await page.locator('.fx-doc-umr > summary').click();
+  await page.waitForSelector('.fx-doc-umr pre');
+  await page.locator('.fx-doc-umr .fx-concept[data-var="s4x"]').hover();
+  const lit4 = await page.$$eval('.fx-article .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`));
+  check('opened, it is every sentence\'s UMR; pointing at a concept marks its words in the text',
+    (await page.$$eval('.fx-doc-umr pre', (e) => e.length)) === 14 && lit4.length > 0 && lit4.every((x) => x.startsWith('4:')), lit4.join(' '));
+  await page.locator('.fx-doc-umr > summary').click();
+  await page.locator('.fx-article .fx-art-row').nth(6).locator('.fx-art-num').click();
+  await page.waitForFunction(() => /第 7 句/.test(document.querySelector('.fx-title')?.textContent || ''));
+  check("a sentence's number goes back to that sentence alone", (await page.getAttribute('.fx-whole', 'aria-pressed')) === 'false' && !(await page.$('.fx-article'))
+    && (await page.getAttribute('.fx-sentences li >> nth=6', 'aria-selected')) === 'true');
+
+  // ---- words nobody chose, of a word the sentence has twice: a person says which place
+  await importDoc('rep', '海绵吃海绵。');
+  await page.evaluate(async () => {
+    const { py } = await import('./js/infra/py.js');
+    const { afterChange } = await import('./js/state/session.js');
+    await py('distribute_generated', { model: 'by hand', sentences: [{ index: 1, graph: '(s1x / 吃-01 :aspect activity :ARG0 (s1x2 / 海绵) :ARG1 (s1x3 / 海绵))',
+      alignment: { s1x: [3, 3] }, document: '(s1s0 / sentence)' }] });
+    await afterChange();
+  });
+  await page.waitForSelector('.fx-flag.guessed');
+  const guessed = await page.$$eval('.fx-flag.guessed', (e) => e.map((x) => x.textContent));
+  check('two nodes of a word written twice, given no words by the model: each has a place, and both are listed to look at',
+    guessed.length === 2 && /^s1x2: 1-2$/m.test(await exported()) && /^s1x3: 4-5$/m.test(await exported()), guessed.join(' | '));
+  await page.locator('.fx-flag.guessed button').first().click();
+  await page.waitForSelector('.fx-pick .fx-place');
+  const places = await page.$$eval('.fx-pick .fx-place', (e) => e.map((x) => `${x.dataset.span}${x.classList.contains('now') ? '*' : ''}`));
+  await page.locator('.fx-pick .fx-place').nth(1).hover();
+  const lit2 = await page.$$eval('.fx-sentence .fx-tok.on', (e) => e.map((x) => x.dataset.k).join());
+  check('clicked there, the places the word is written are offered, the present one marked; pointing at one marks it in the sentence',
+    places.join() === '1-2*,4-5' && lit2 === '4,5', `${places.join()} | ${lit2}`);
+  await page.locator('.fx-pick .fx-place.now').click();
+  await settled();
+  await page.waitForFunction(() => document.querySelectorAll('.fx-flag.guessed').length === 1);
+  const said = await page.evaluate(async () => {
+    const { py } = await import('./js/infra/py.js');
+    const n = (await py('graph', { i: 0 })).nodes.find((x) => x.var === 's1x2');
+    return `${n.align}/${n.auto}`;
+  });
+  check('choosing the present place confirms it: it is the node\'s own now, and no longer listed', said === '1-2/false' && (await page.$('.fx-pick')) === null, said);
+  await page.locator('.fx-umr .fx-concept[data-var="s1x3"]').click();
+  await page.waitForSelector('.fx-pop .fx-confirm-align');
+  check("the box of a concept whose words nobody chose offers to confirm them or choose another place", /对着第 4-5 个 token/.test(await page.textContent('.fx-pop-where')));
+  await page.click('.fx-pop .fx-confirm-align');
+  await page.waitForSelector('.fx-pick .fx-place.now');
+  await page.locator('.fx-pick .fx-place.now').click();
+  await settled();
+  await page.waitForFunction(() => !document.querySelector('.fx-flag.guessed'));
+  check('confirmed from there, nothing of the sentence is a guess any more', /^s1x3: 4-5$/m.test(await exported()));
+
   // ---- apprentice
   const docsMade = calls.generatedDoc.length;
   await importDoc('ap', '玳瑁是海龟。\n它们吃海绵。');

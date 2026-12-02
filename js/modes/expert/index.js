@@ -2,10 +2,13 @@
  * Expert mode: the whole document is generated at once (one button), then corrected sentence by
  * sentence.
  *
- *   left    the sentences, each with whether it has a graph and whether it has been looked at
- *   middle  one sentence: its tool calls (closed), its UMR text (graph, then document-level
- *           annotation as the file has them), its drawing (closed), its document-level relations
- *           written with the words they are about (not variables), and "next sentence"
+ *   left    the sentences, each with whether it has a graph and whether it has been looked at;
+ *           above them, "Whole document"
+ *   middle  one sentence: its tool calls and a person's own (closed: tools.js), its UMR text
+ *           (graph, then document-level annotation as the file has them: edit.js), its drawing
+ *           (closed), its document-level relations written with the words they are about (not
+ *           variables), and "next sentence"; or the whole document: its text, and the relations
+ *           that reach across sentences (document.js)
  *   right   a chat: say what is wrong, with this sentence or all over the document (user_panel
  *           global_change is given the whole document and which sentence is on screen); each
  *           change proposed says its sentence, is shown in color on that sentence, picked, and
@@ -13,7 +16,7 @@
  *
  * Nothing here is about steps: they are made and kept underneath (wave 0 loads each sentence
  * into the sentence and document waves), and the manual mode shows them. Keys: Enter applies the
- * proposal on screen, else goes to the next sentence; Shift+Enter goes back.
+ * proposal on screen, else goes to the next sentence; Shift+Enter goes back (in the whole document, Enter only applies a proposal).
  */
 
 import { h, clear, toast } from '../../infra/dom.js';
@@ -30,27 +33,11 @@ import { openSettings, exportAs } from '../../components/dialogs.js';
 import { KEYS, readJson, writeJson } from '../../infra/local.js';
 import { t, getLang } from '../../i18n/index.js';
 import { freeKey } from '../../state/modes.js';
+import { ui, CHANGE, docKey, total, hasGraph, remember } from './state.js';
+import { sentenceLine, light, spanOf, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox } from './edit.js';
+import { toolsBlock } from './tools.js';
+import { drawDocument } from './document.js';
 import './strings.js';
-
-/** The chat's skill (registry user_panel): it is given the whole document, and which sentence is on screen. */
-const CHANGE = 'global_change';
-
-const ui = {
-  doc: '',                // the document this state is about
-  log: [],                // the chat: {who: 'me' | 'ai' | 'note', text, item, proposal}
-  proposal: null,         // the one being decided: {name, item, summary, changes, picked, results, tools}
-  thinking: false,
-  graph: null,            // {key, g, flags}: the shown sentence's graph, and where it is likely to need a look
-  counts: null,           // {key, list}: how many such places each sentence has
-  previewed: '',          // what the preview on screen was made from
-  tools: null,            // {key, calls}: the shown sentence's tool calls, once asked for
-  drawn: '',
-  open: { umr: true, graph: false },     // which folding parts of the sentence are open
-};
-
-const docKey = () => `${S.skillset}|${S.doc}`;
-const total = () => S.desc?.doc?.sents?.length || 0;
-const hasGraph = (i) => (S.items[i]?.status || 'new') !== 'new';
 
 function reviewed() {
   return new Set(readJson(KEYS.reviewed)[docKey()] || []);
@@ -62,9 +49,21 @@ function markReviewed(i) {
   writeJson(KEYS.reviewed, all);
 }
 
+/** Sentence i alone in the middle (from the whole document too). */
 async function go(i) {
   if (i < 0 || i >= total()) return;
-  await selectItem(i);
+  const back = ui.view !== 'sentence';
+  ui.view = 'sentence';
+  if (i !== S.item) await selectItem(i);
+  else if (back) render();
+}
+
+/** The whole document in the middle, or back to the sentence it was left at. */
+function showDocument(on) {
+  ui.view = on ? 'document' : 'sentence';
+  if (S.preview) S.preview = null;
+  ui.previewed = '';
+  render();
 }
 
 async function next() {
@@ -237,229 +236,6 @@ function chatSkeleton() {
 
 // ------------------------------------------------------------------ the sentence
 
-/** The sentence's tool calls, closed; a call's answer is fetched when it is opened. */
-function toolsBlock(i) {
-  const list = h('div', { class: 'fx-tools-list' });
-  const details = h('details', { class: 'fx-tools' }, h('summary', { text: t('fxTools', { n: ui.tools?.key === `${docKey()}|${i}|${S.graphStamp}` ? ui.tools.calls.length : '…' }) }), list);
-  details.addEventListener('toggle', async () => {
-    if (!details.open || list.childNodes.length) return;
-    const key = `${docKey()}|${i}|${S.graphStamp}`;
-    if (ui.tools?.key !== key) ui.tools = { key, calls: await py('sentence_tools', { i }).catch(() => []) };
-    details.querySelector('summary').textContent = t('fxTools', { n: ui.tools.calls.length });
-    clear(list, ui.tools.calls.length ? ui.tools.calls.map((c) => {
-      const out = h('pre', { class: 'block' });
-      const one = h('details', {}, h('summary', { class: 'mono' }, `${c.skill} · ${c.tool}(${JSON.stringify(c.args)})`,
-        c.simulated ? h('span', { class: 'badge', text: t('fxSimulated') }) : null), out);
-      one.addEventListener('toggle', async () => {
-        if (one.open && !out.textContent) out.textContent = String(await py('tool_result', { i, nid: c.step, k: c.k }).catch((e) => e.message)).slice(0, 20000);
-      });
-      return one;
-    }) : h('div', { class: 'note', text: t('fxToolsNone') }));
-  });
-  return details;
-}
-
-/** The roles a relation usually has, offered when its label is changed (any other can be typed). */
-const ROLES = ['ARG0', 'ARG1', 'ARG2', 'ARG3', 'ARG4', 'ARG5', 'actor', 'undergoer', 'theme', 'experiencer', 'stimulus', 'recipient', 'affectee',
-  'causer', 'instrument', 'goal', 'source', 'start', 'companion', 'material', 'mod', 'poss', 'part', 'quant', 'unit', 'name', 'temporal', 'place',
-  'manner', 'purpose', 'cause', 'reason', 'condition', 'concession', 'duration', 'frequency', 'extent', 'degree', 'direction', 'path', 'medium',
-  'topic', 'example', 'age', 'group', 'other-role', 'quote', 'op1', 'op2', 'op3', 'op4'];
-
-// the box that is open (one at a time): closing it also undoes what it lit in the sentence
-let closePop = null;
-
-/**
- * A small box where something was clicked, to type its new value: Enter keeps it, Escape leaves it.
- * `note` is shown above the field (what is being changed, and what is not); `always` keeps the
- * value even when it was not retyped (what is shown was only worked out, and is now meant).
- */
-function editAt(ev, value, options, save, { empty = false, always = false, note = null, onClose = null } = {}) {
-  closePop?.();
-  const input = h('input', { type: 'text', class: 'fx-pop-input', value, list: options ? 'fx-pop-list' : undefined });
-  const pop = h('div', { class: 'fx-pop', style: `left:${Math.max(8, ev.clientX - 60)}px;top:${ev.clientY + 10}px` },
-    note ? h('div', { class: 'fx-pop-note' }, note) : null, input,
-    options ? h('datalist', { id: 'fx-pop-list' }, options.map((o) => h('option', { value: o }))) : null);
-  const close = () => {
-    if (closePop !== close) return;
-    closePop = null;
-    pop.remove();
-    onClose?.();
-  };
-  closePop = close;
-  input.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    e.stopPropagation();
-    const next = input.value.trim().replace(/^:/, '');
-    close();
-    if ((next || empty) && (always || next !== value)) save(next);
-  });
-  input.addEventListener('blur', () => setTimeout(close, 150));
-  document.body.append(pop);
-  input.focus();
-  input.select();
-}
-
-/** A change made by hand on the drawing goes the way the chat's changes go: applied, and the steps follow. */
-async function changeGraph(i, changes) {
-  if (S.running > 0) return;
-  try {
-    const r = await applyPanel(CHANGE, i, changes);
-    const failed = r.applied.find((a) => !a.ok);
-    if (failed || r.problems.length) toast(failed ? t('fxCannot', { why: failed.why }) : r.problems.join(t('listSep')), 7000);
-  } catch (err) {
-    toast(err.message, 7000);
-  }
-}
-
-/**
- * A node's concept changed, and nothing else: it stays aligned to the words it was shown with. An
- * alignment that was only filled in from the concept (the word is in the sentence) would go with the
- * old concept, so it is written down first.
- */
-function renamed(n, concept) {
-  // (words kept for it when its sentence's alignment was settled stay with it by themselves: n.settled)
-  const span = n.auto && !n.settled && n.align && n.align !== '0-0' ? n.align.split('-').map(Number) : null;
-  return [...(span ? [{ op: 'set_span', var: n.var, span }] : []), { op: 'rename_node', var: n.var, concept }];
-}
-
-function editConcept(g, i, v, ev) {
-  const n = g.nodes.find((x) => x.var === v);
-  if (n) editAt(ev, n.concept, null, (concept) => changeGraph(i, renamed(n, concept)));
-}
-
-// ------------------------------------------------------------------ the UMR text, changed where it is written
-
-/** A node's words as they are written (Chinese without spaces between its characters). */
-const wordsOf = (n) => (S.desc?.doc?.lang === 'zh' ? String(n?.words || '').replace(/ /g, '') : String(n?.words || ''));
-
-// the node whose box is open: its words stay lit in the sentence until the box closes
-let pinned = null;
-
-/** The words a node is aligned to, lit in the sentence above the text (no node, or one aligned to nothing: none). */
-function lightWords(n) {
-  const line = document.querySelector('#focus .fx-sentence');
-  if (!line) return;
-  line.querySelectorAll('.fx-tok.on').forEach((x) => x.classList.remove('on'));
-  if (!n?.align || n.align === '0-0') return;
-  const [lo, hi] = n.align.split('-').map(Number);
-  for (let k = lo; k <= hi; k++) line.querySelector(`[data-k="${k}"]`)?.classList.add('on');
-}
-
-/**
- * A concept clicked in the UMR text: the box says which tokens the node is aligned to and which
- * words they are, the words are lit in the sentence, and the concept can be typed again. Only the
- * concept is changed here: the alignment stays as it is (it is changed on the drawing).
- */
-function editConceptInText(g, i, v, ev, span) {
-  const n = g.nodes.find((x) => x.var === v);
-  if (!n) return;
-  const aligned = n.align && n.align !== '0-0';
-  const where = aligned ? t(n.auto ? 'fxAlignedAuto' : 'fxAlignedTo', { var: v, span: n.align.replace(/^(\d+)-\1$/, '$1'), words: wordsOf(n) })
-    : t('fxAlignedNone', { var: v });
-  editAt(ev, n.concept, null, (concept) => changeGraph(i, renamed(n, concept)), {
-    note: [h('div', { class: 'fx-pop-where', text: where }), h('div', { text: t('fxConceptOnly') })],
-    onClose: () => { pinned = null; span.classList.remove('on'); lightWords(null); },
-  });
-  pinned = n;
-  span.classList.add('on');
-  lightWords(n);
-}
-
-/**
- * The sentence's graph as its penman text, with what can be changed made clickable: a concept
- * (editConceptInText), a relation's label, an attribute's value. The text itself is as the file
- * has it; a change goes the way a change on the drawing goes (changeGraph), so the steps and the
- * document-level relations follow.
- */
-function editableUmr(g, i) {
-  const text = g.penman || '';
-  const byVar = new Map(g.nodes.map((n) => [n.var, n]));
-  const parts = [];
-  const stack = [];             // the variables of the nodes being read, outermost first
-  let waiting = null;           // a relation's label whose node comes next: (span, role)
-  let at = 0;
-  const lit = (span, v) => {
-    span.addEventListener('mouseenter', () => lightWords(byVar.get(v)));
-    span.addEventListener('mouseleave', () => lightWords(pinned));
-    return span;
-  };
-  // "(var / concept", ":role" with the constant or variable after it when there is one, ")"
-  const TOKEN = /\(\s*([^\s()/]+)(\s*\/\s*)([^\s()]+)|:([^\s()]+)(\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)?|\)/g;
-  for (const m of text.matchAll(TOKEN)) {
-    parts.push(text.slice(at, m.index));
-    at = m.index + m[0].length;
-    if (m[0] === ')') {
-      stack.pop();
-      parts.push(')');
-    } else if (m[1] !== undefined) {
-      const v = m[1];
-      if (waiting) {            // the relation that leads here
-        const edge = { src: stack[stack.length - 1], role: waiting.role, tgt: v };
-        waiting.span.addEventListener('click', (ev) => editRole(i, edge, ev));
-        waiting = null;
-      }
-      stack.push(v);
-      const concept = h('span', { class: 'fx-concept', 'data-var': v, text: m[3] });
-      concept.addEventListener('click', (ev) => editConceptInText(g, i, v, ev, concept));
-      parts.push('(', lit(h('span', { class: 'fx-var', text: v }), v), m[2], lit(concept, v));
-    } else {
-      const src = stack[stack.length - 1];
-      const role = h('span', { class: 'fx-role', text: `:${m[4]}` });
-      parts.push(role, m[5]);
-      if (m[6] === undefined) {
-        waiting = { span: role, role: m[4] };       // its node is written next
-      } else if (byVar.has(m[6])) {                 // a node written elsewhere, named again
-        const edge = { src, role: m[4], tgt: m[6] };
-        role.addEventListener('click', (ev) => editRole(i, edge, ev));
-        parts.push(lit(h('span', { class: 'fx-var', text: m[6] }), m[6]));
-      } else {                                      // a constant: an attribute of the node
-        const attr = { var: src, role: m[4], value: m[6] };
-        const value = h('span', { class: 'fx-value', text: m[6] });
-        value.addEventListener('click', (ev) => editAttr(i, attr, ev));
-        role.classList.add('fx-attr');
-        parts.push(value);
-      }
-    }
-  }
-  parts.push(text.slice(at));
-  return parts;
-}
-
-/** The values an attribute usually has, offered when it is changed (any other can be typed). */
-const VALUES = {
-  aspect: ['habitual', 'generic', 'imperfective', 'state', 'reversible-state', 'irreversible-state', 'inherent-state', 'point-state', 'process',
-    'atelic-process', 'perfective', 'activity', 'undirected-activity', 'directed-activity', 'iterative', 'endeavor', 'semelfactive',
-    'undirected-endeavor', 'directed-endeavor', 'performance', 'incremental-accomplishment', 'nonincremental-accomplishment',
-    'directed-achievement', 'reversible-directed-achievement', 'irreversible-directed-achievement', 'inceptive'],
-  polarity: ['-'], 'refer-number': ['singular', 'plural', 'dual'], 'refer-person': ['1st', '2nd', '3rd'], mode: ['imperative', 'interrogative', 'expressive'],
-};
-
-/** The words a node is aligned to, as "first-last" token numbers (one number for one word; empty: none). */
-function editSpan(g, i, v, ev) {
-  const n = g.nodes.find((x) => x.var === v);
-  if (!n) return;
-  editAt(ev, n.align && n.align !== '0-0' ? n.align : '', null, (text) => {
-    const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(text);
-    if (text && !m) { toast(t('fxBadSpan'), 6000); return; }
-    changeGraph(i, [{ op: 'set_span', var: v, span: m ? [Number(m[1]), Number(m[2] || m[1])] : null }]);
-  }, { empty: true, always: Boolean(n.auto) });       // words filled in from the concept are kept once confirmed
-}
-
-/** An attribute's value changed; emptied, the attribute goes. */
-function editAttr(i, a, ev) {
-  editAt(ev, String(a.value), VALUES[a.role] || null,
-    (value) => changeGraph(i, [{ op: 'set_attribute', var: a.var, attribute: a.role, value: value || null }]), { empty: true });
-}
-
-function editRole(i, e, ev) {
-  editAt(ev, e.role, ROLES, (role) => changeGraph(i, [
-    { op: 'delete_relation', source: e.src, role: e.role, target: e.tgt },
-    { op: 'add_relation', source: e.src, role, target: e.tgt }]));
-}
-
 /** Clicking a node of the graph names it in the chat box. */
 function nameInChat(g, v) {
   const n = g.nodes.find((x) => x.var === v);
@@ -475,16 +251,13 @@ function sentenceView(g, i) {
   // the sentence's UMR as the file has it: its graph (with a proposal's changes in color), then its
   // document-level annotation as written, variables and all (the same relations are below, in words)
   const marked = (list) => list.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
-  const lines = pv ? marked(pv.lines) : editableUmr(g, i);
+  const lines = pv ? marked(pv.lines) : editableUmr(g);
   // a proposal's changes of the document-level relations are in color too
   const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', marked(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
   const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}` }, lines, docText);
   // what is open stays open from sentence to sentence (the drawing starts closed)
-  const fold = (name, summary, body) => {
-    const d = h('details', { class: `fx-${name}`, open: ui.open[name] }, h('summary', { text: summary }), body);
-    d.addEventListener('toggle', () => { ui.open[name] = d.open; });
-    return d;
-  };
+  const fold = (name, summary, body) => remember(h('details', { class: `fx-${name}` }, h('summary', { text: summary }), body), name);
+  const byVar = new Map(g.nodes.map((n) => [n.var, n]));
   const hint = h('input', { type: 'text', class: 'fx-hint', placeholder: t('fxRegenHint') });
   hint.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); regenerate(hint.value.trim()); } });
   return [
@@ -492,9 +265,10 @@ function sentenceView(g, i) {
     fold('umr', t('fxUmr'), [pv ? null : h('div', { class: 'note fx-umr-help', text: t('fxUmrHelp') }), text]),
     // a concept, an attribute or a relation's label is changed where it is drawn (not while a proposal is shown on it)
     fold('graph', t('fxGraph'), graphPanel(shown, { onPick: (v) => nameInChat(g, v), docRelations: false, help: t('fxGraphHelp'),
-      ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, i, v, ev), onSpan: (v, ev) => editSpan(g, i, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
+      ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, v, ev), onSpan: (v, ev) => editSpan(g, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
     h('h3', { class: 'fx-h', text: t('fxDoc') }),
-    relationsBlock(g, { edit: true }),
+    // pointing at a relation marks the words of its ends that are in this sentence
+    relationsBlock(g, { edit: true, onHover: (vars) => light((vars || []).map((v) => spanOf(byVar.get(v))).filter(Boolean)) }),
     h('div', { class: 'fx-actions' },
       h('button', { class: 'btn fx-regen', disabled: S.running > 0, text: t('fxRegen'), onclick: () => regenerate(hint.value.trim()) }), hint,
       h('span', { class: 'grow' }),
@@ -570,8 +344,11 @@ function flagsBlock(flags, g) {
     h('div', { class: 'fx-flags-head', text: t('fxFlags', { n: flags.length }) }),
     h('ul', {}, flags.map((f) => h('li', { class: `fx-flag ${f.kind}` },
       h('span', { class: 'fx-flag-kind', text: t(`fxFlag.${f.kind}`) }),
-      f.var ? h('button', { class: 'btn sm link', title: f.var, text: `「${f.text}」`, onclick: () => nameInChat(g, f.var) }) : null,
-      f.note ? h('span', { class: 'fx-flag-note', text: f.note }) : null))));
+      // words nobody chose, of a word the sentence has more than once: a person says which place
+      f.var ? h('button', { class: 'btn sm link', title: f.var, text: `「${f.text}」`,
+        onclick: (ev) => (f.kind === 'guessed' ? pickPlace(g, f.var, ev) : nameInChat(g, f.var)) }) : null,
+      f.kind === 'guessed' ? h('span', { class: 'fx-flag-note', text: t('fxGuessedAt', { places: f.note }) })
+        : f.note ? h('span', { class: 'fx-flag-note', text: f.note }) : null))));
 }
 
 /** How many such places each sentence has, for the list (asked again when the results change). */
@@ -592,9 +369,11 @@ function drawList(el) {
   clear(el,
     h('div', { class: 'fx-progress' }, h('span', { text: t('fxProgress', { done: seen.size, n: total() }) }),
       h('button', { class: 'btn sm fx-export', text: t('fxExport'), onclick: () => exportAs('umr').catch((err) => toast(err.message)) })),
+    h('button', { class: 'btn sm fx-whole', 'aria-pressed': String(ui.view === 'document'), title: t('fxWholeTitle'), text: t('fxWholeBtn'),
+      onclick: () => showDocument(ui.view !== 'document') }),
     h('ol', { class: 'fx-sentences' }, (S.desc?.doc?.sents || []).map((s, i) => {
       const writing = S.generating && i >= S.generating.from && i <= S.generating.upto && !hasGraph(i);
-      return h('li', { 'aria-selected': String(i === S.item), class: seen.has(i) ? 'seen' : hasGraph(i) ? 'made' : 'new', onclick: () => go(i) },
+      return h('li', { 'aria-selected': String(i === S.item && ui.view === 'sentence'), class: seen.has(i) ? 'seen' : hasGraph(i) ? 'made' : 'new', onclick: () => go(i) },
         writing ? h('span', { class: 'spinner sm' }) : h('span', { class: 'fx-dot', text: seen.has(i) ? '✓' : hasGraph(i) ? '●' : '○' }),
         h('span', { class: 'fx-num', text: i + 1 }), h('span', { class: 'fx-text', text: s.text }),
         flagged[i] ? h('span', { class: 'fx-flagged', title: t('fxFlags', { n: flagged[i] }), text: `⚠${flagged[i]}` }) : null);
@@ -602,11 +381,11 @@ function drawList(el) {
 }
 
 async function drawMain(el) {
+  el.classList.toggle('whole', ui.view === 'document');
+  if (ui.view === 'document') { await drawDocument(el, go); return; }
   const i = S.item;
-  // the sentence: token by token once its graph is here, so that a node's words can be lit in it
-  const sentence = (g) => (g?.tokens?.length
-    ? h('div', { class: 'fx-sentence' }, g.tokens.flatMap((w, k) => [k && S.desc.doc.lang !== 'zh' ? ' ' : null, h('span', { class: 'fx-tok', 'data-k': k + 1, text: w })]))
-    : h('div', { class: 'fx-sentence', text: S.desc.doc.sents[i]?.text || '' }));
+  // the sentence: token by token once its graph is here, so that a node's words can be marked in it
+  const sentence = (g) => sentenceLine(S.desc.doc.sents[i]?.index ?? i + 1, g?.tokens, S.desc.doc.sents[i]?.text);
   const top = (g) => [
     S.generating ? progressBanner() : null,
     h('div', { class: 'fx-title' }, h('strong', { text: t('fxSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
@@ -619,14 +398,14 @@ async function drawMain(el) {
     if (!el.querySelector('.graph-panel')) clear(el, head, h('div', { class: 'loading' }, h('span', { class: 'spinner' }), '…'));
     try {
       const g = await sentenceGraph(i);
-      if (S.item !== i || S.mode !== 'expert') return;
+      if (S.item !== i || S.mode !== 'expert' || ui.view !== 'sentence') return;
       ui.graph = { key, g, flags: await py('sentence_flags', { i }).catch(() => []) };
     } catch (err) {
       clear(el, head, h('div', { class: 'err', text: err.message }));
       return;
     }
   }
-  closePop?.();
+  closeBox();
   clear(el, top(ui.graph.g), flagsBlock(ui.graph.flags, ui.graph.g), sentenceView(ui.graph.g, i));
   countFlags();
 }
@@ -638,7 +417,7 @@ function draw() {
     if (!ui.switching) { ui.switching = true; selectWave(SENTENCE_WAVE).finally(() => { ui.switching = false; }); }
     return;
   }
-  if (ui.doc !== docKey()) Object.assign(ui, { doc: docKey(), log: [], proposal: null, graph: null, tools: null, previewed: '', drawn: '' });
+  if (ui.doc !== docKey()) Object.assign(ui, { doc: docKey(), view: 'sentence', log: [], proposal: null, graph: null, whole: null, tools: null, asked: [], previewed: '', drawn: '' });
   if (el.dataset.view !== 'expert') {
     el.dataset.view = 'expert';
     clear(el, h('nav', { class: 'fx-list' }), h('div', { class: 'fx-main' }), chatSkeleton());
@@ -649,12 +428,12 @@ function draw() {
   drawList(el.querySelector('.fx-list'));
   drawChat(el.querySelector('.fx-chat'));
   // the middle is drawn again only when what it shows changed: an open list or a typed hint stays
-  const sig = JSON.stringify([docKey(), S.item, S.graphStamp, S.preview?.stamp, S.running > 0, S.generating, hasGraph(S.item), getLang()]);
+  const sig = JSON.stringify([docKey(), ui.view, S.item, S.graphStamp, S.preview?.stamp, S.running > 0, S.generating, hasGraph(S.item), getLang()]);
   if (sig !== ui.drawn || !el.querySelector('.fx-main').childNodes.length) {
     ui.drawn = sig;
     drawMain(el.querySelector('.fx-main'));
   }
-  if (hasGraph(S.item)) preview();
+  if (ui.view === 'sentence' && hasGraph(S.item)) preview();
 }
 
 onRender(draw, { mode: 'expert' });
@@ -662,7 +441,7 @@ onRender(draw, { mode: 'expert' });
 document.addEventListener('keydown', (e) => {
   if (S.mode !== 'expert' || e.key !== 'Enter' || !freeKey(e) || S.running > 0) return;
   e.preventDefault();
-  if (e.shiftKey) go(S.item - 1);
+  if (e.shiftKey) { if (ui.view === 'sentence') go(S.item - 1); }
   else if (ui.proposal?.picked.some(Boolean)) apply();
-  else if (hasGraph(S.item)) next();
+  else if (ui.view === 'sentence' && hasGraph(S.item)) next();
 });

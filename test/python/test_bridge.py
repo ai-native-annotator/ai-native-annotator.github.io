@@ -331,6 +331,79 @@ class Alignment(unittest.TestCase):
         self.assertFalse(any(n["settled"] for n in call("graph", i=0)["nodes"]))
 
 
+def two_men(name):
+    """An English sentence generated whole in which a word is written twice: only "saw" is given
+    its word. The object is written first in the graph, and stands second in the sentence."""
+    call("import_doc", name=name, text="The old man saw the young man .\n", fmt="txt-lines", lang="en")
+    call("open", skillset="web-en", doc=name)
+    graph = ("(s1x / see-01 :aspect state :ARG1 (s1x2 / man :mod (s1x3 / young)) "
+             ":ARG0 (s1x4 / man :mod (s1x5 / old)))")
+    res = call("distribute_generated", model="by hand", sentences=[
+        {"index": 1, "graph": graph, "alignment": {"s1x": [4, 4]}, "document": "(s1s0 / sentence)"}])
+    assert res == {"made": [1], "errors": []}, res
+
+
+class RepeatedWords(unittest.TestCase):
+    """A node with no words of its own whose word is written more than once: the place nearest to
+    the words of its neighbours in the graph; and a person is asked which."""
+
+    def test_a_repeated_word_goes_to_the_place_its_neighbours_are_at(self):
+        two_men("rep_near")
+        # "man" is tokens 3 and 7; the young man is the second, though its node is written first
+        self.assertEqual({v: node(v)["align"] for v in ("s1x2", "s1x3", "s1x4", "s1x5")},
+                         {"s1x2": "7-7", "s1x3": "6-6", "s1x4": "3-3", "s1x5": "2-2"})
+
+    def test_the_places_it_could_be_are_listed_and_flagged(self):
+        two_men("rep_flag")
+        self.assertEqual(node("s1x2")["places"], [[3, 3], [7, 7]])
+        self.assertNotIn("places", node("s1x3"))           # "young" is written once
+        self.assertNotIn("places", node("s1x"))            # the model said where "saw" is
+        flags = [f for f in call("sentence_flags", i=0) if f["kind"] == "guessed"]
+        self.assertEqual(sorted((f["var"], f["text"], f["places"]) for f in flags),
+                         [("s1x2", "man", [[3, 3], [7, 7]]), ("s1x4", "man", [[3, 3], [7, 7]])])
+
+    def test_a_person_saying_which_place_settles_it(self):
+        two_men("rep_said")
+        # the place it has, said by a person: confirmed, and no longer a guess
+        call("apply_changes", i=0, name="global_change", changes=[{"op": "set_span", "var": "s1x2", "span": [7, 7]}])
+        n = node("s1x2")
+        self.assertEqual((n["align"], n["auto"], "places" in n), ("7-7", False, False))
+        self.assertEqual([f["var"] for f in call("sentence_flags", i=0) if f["kind"] == "guessed"], ["s1x4"])
+        # the other one too: the words found for it stayed its own meanwhile
+        self.assertEqual((node("s1x4")["align"], node("s1x4")["settled"]), ("3-3", True))
+        call("apply_changes", i=0, name="global_change", changes=[{"op": "set_span", "var": "s1x4", "span": [3, 3]}])
+        self.assertEqual((node("s1x4")["align"], node("s1x2")["align"]), ("3-3", "7-7"))
+        self.assertEqual([f for f in call("sentence_flags", i=0) if f["kind"] == "guessed"], [])
+
+    def test_with_nothing_near_placed_it_is_the_first_free_place(self):
+        import umroutputhandler as U
+        words = "the dog and the dog".split()
+        align = [("a", "0-0"), ("d1", "0-0"), ("d2", "0-0")]
+        near = ({"a": ["d1", "d2"]}, {"d1": ["a"], "d2": ["a"]})
+        added = U._fill_alignments(align, {"a": "and", "d1": "dog", "d2": "dog"}, words, "en", near)
+        self.assertEqual(added, [("d1", "2-2"), ("d2", "5-5")])
+
+
+class OwnToolCalls(unittest.TestCase):
+    """A person calls the procedure's tools outside any step (expert mode)."""
+
+    def test_the_tools_are_listed_once_each_with_their_parameters(self):
+        loaded("tools_listed")
+        specs = {s["name"]: s for s in call("tool_specs")}
+        self.assertLessEqual({"propbank_lookup", "search_annotations", "search_guidelines"}, set(specs))
+        self.assertEqual(specs["propbank_lookup"]["parameters"]["required"], ["lemmas", "language"])
+        self.assertNotIn("ctx", specs["search_annotations"]["parameters"]["properties"])
+
+    def test_a_call_answers_as_the_model_would_be_answered_and_keeps_nothing(self):
+        loaded("tools_called")
+        before = call("sentence_tools", i=0)
+        text = call("call_tool", name="propbank_lookup", args={"lemmas": ["bury"], "language": "en"})
+        self.assertIn("bury-01", text)
+        self.assertEqual(call("sentence_tools", i=0), before)
+        with self.assertRaises(local_bridge.BridgeError):
+            call("call_tool", name="no_such_tool", args={})
+
+
 class Doubts(unittest.TestCase):
     DOUBTS = [{"var": "s1x", "note": "义项不确定：也可能是 02"}, {"var": "s1x2", "note": "也可能是地名"}, {"note": "整句的结构拿不准"}]
 

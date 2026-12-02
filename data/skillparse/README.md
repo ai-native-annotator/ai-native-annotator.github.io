@@ -73,7 +73,7 @@ is every method it may call.
 | `worktree.py` | what a wave reads of the document and of the waves before it (`worktree`, a sentence's node table) |
 | `output.py` | the steps assembled: the `.umr`, a sentence's graph as nodes and edges, the tree as text |
 | `kept.py` | the snapshot the browser keeps and puts back, the training examples, the export |
-| `tools.py` | a skill's tools: found, described for the model, run for a step |
+| `tools.py` | a skill's tools: found, described for the model, run for a step or for a person's own query |
 | `panel.py` | the right pane's skills (`user_panel`), and a whole document generated in one answer |
 | `relations.py` | the document-level relations changed by hand, and following a node whose step changed |
 | `changes.py` | changes of a graph: previewed with every difference marked, then applied |

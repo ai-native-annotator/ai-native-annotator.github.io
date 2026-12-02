@@ -15,7 +15,7 @@ import re
 import sys
 import types
 
-from common import FS, SENSE, SENTENCE_WAVE, jsonable
+from common import FS, SENSE, SENTENCE_WAVE, StepError, jsonable
 
 # modules every version of the procedure has under the same name: a zh and an en version must
 # not share them, and an edited file must be read again
@@ -157,6 +157,31 @@ class ToolCalls:
             call["manual"] = True              # a person's own query, from the tool-calls tab
         node.setdefault("tool_calls", []).append(call)
         return text
+
+    def _all_tools(self):
+        """{tool name: a skill of the procedure that has it}, every tool of every skill once."""
+        out = {}
+        for skill in self.reg.skills.values():
+            for t in skill_tools(skill.path):
+                out.setdefault(t.__name__, skill)
+        return out
+
+    def tool_specs(self):
+        """The procedure's tools as a person may call them (expert mode): [{name, description,
+        parameters}], each once, whichever skills use it."""
+        specs = []
+        for name, skill in sorted(self._all_tools().items()):
+            fn = next(t for t in skill_tools(skill.path) if t.__name__ == name)
+            specs.append(tool_spec(fn))
+        return specs
+
+    def call_tool(self, name, args):
+        """A person's own query of one of the procedure's tools, outside any step: its answer as
+        the model would get it. Nothing is kept: it is a look-up."""
+        skill = self._all_tools().get(str(name))
+        if skill is None:
+            raise StepError("no such tool: %s" % name)
+        return self._call_tool(skill, str(name), dict(args or {}))[:200000]
 
     def sentence_tools(self, i):
         """Every tool call of sentence i's steps, without the results (tool_result has one)."""

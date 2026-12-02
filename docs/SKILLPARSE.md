@@ -54,7 +54,8 @@
 | `js/components/dialogs.js` · `github-ui.js` | 设置、导入、导出、询问是否恢复暂存；GitHub 菜单（打开仓库里的文件、提交标注） |
 | `js/components/layout.js` · `timer.js` · `md.js` | 四栏折叠；计时；skill.md 的 Markdown 渲染 |
 | `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（wave、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
-| `js/modes/expert/` · `apprentice/` · `moderate/` | 另外三种模式，各一个 `index.js` 和 `strings.js` |
+| `js/modes/expert/` | 专家模式：`index.js`（列表、对话、一句的视图）、`state.js`（两次绘制之间记着的东西）、`edit.js`（就地改：UMR 文本和图上的概念、关系、属性、对齐；句子里标词）、`tools.js`（这一句的工具调用和人自己查）、`document.js`（全文视图）、`strings.js` |
+| `js/modes/apprentice/` · `moderate/` | 另外两种模式，各一个 `index.js` 和 `strings.js` |
 
 **Python 和数据（`data/skillparse/`）**
 
@@ -420,6 +421,8 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
    - predicate 的 polarity 写成属性，modal strength 移到文档级；
    - 写对齐（span → `a-b`），写文档级的 temporal / modal / coref（关系里的 `3:0.1`、`3:0.1/x` 换成变量）。
 3. **对齐什么时候定**：一句话整句到位时（`umr_load` 载入文件、wave 0 / 整篇生成、改图后重拆），`Output.settle_alignment(i)` 把「没有对齐、而概念就写在句子里」的节点当场对上，存在那一步的节点上（`found`，和 `span` 并列；`span` 仍是 `[0, 0]`，所以「同概念同位置算一个节点」的合并不受影响），并给这一句的 episode 记上 `aligned`。之后这一句不再猜：改图重拆时原来找到的放回去（`keep`），只有新加的节点再找一次（`only`），被明确改过对齐或清空的节点不放回。图里这类节点带 `auto` 和 `settled`。60 篇金标文档的导出和改之前逐字相同（1,569 处对齐现在存在步骤里）。
+   **词有重复时找哪一处**（`umroutputhandler._fill_alignments`）：只出现一次的词先定；出现多次的，在还没被占用的几处里取离它图上相邻节点的词最近的一处，先比它自己的子节点（按图的写法），再比父节点；相邻节点里已经有位置的最多的那个变量先定。相邻节点都没有位置时取第一处没被占用的。英文金标（人工对齐）上把已有对齐抹掉重猜：重复词 84 处，原来「第一处没被占用的」对 64 处（76%），现在 73 处（87%）；只出现一次的词 94.7%，不变。中文金标不能用来评这一条：它的重复词 95%（1,602 处里 1,526 处）对在第一次出现的位置，包括两个节点对同一个字的情况，是当初自动对齐留下的。改规则后 60 篇金标文档的导出只有 23 行对齐不同，都是重复词。
+   图里这类节点（`auto`）如果它的词在句子里有不止一处，带 `places`（`[[first, last], …]`，按概念找到的和按现在对着的字找到的合在一起），`sentence_flags` 列一条 `guessed`。专家模式点它弹出几处让人选（`edit.js` 的 `pickPlace`），选了就是 `set_span`：写成它自己的对齐，不再是猜的。
    一步一步标出来的句子没有「整句到位」的时刻，仍然是 `auto_align`（导出时默认开）在这一步做（`fill_alignments`）：对齐是 `0-0`、而概念在句子里出现的变量，补上那几个字的位置；抽象概念、名字、实体类型保持 `0-0`。补了哪些记在每句的 `added` 里。
 4. 每句还带着 `provenance`：每个变量是哪一步写的。点图里的框跳到那一步就靠它。
 5. `umr_blocks(doc, parts)` 把每句写成文件里的一块，连起来就是 `.umr`。
@@ -562,13 +565,14 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 1. 文档还没有任何图时，中间是一个按钮「▶ 生成整篇」，点了才开始 `generateDocument()`：整篇一次调用写完（不再分 3 句、10 句）；回答没写全（漏了句子，或某句载不进去）就从缺的那一句起接着问，连续两次一句都没多出来才停下，出错的原因另存一份在 `localStorage` 的 `skillparse_last_error`。每次调用跑 `user_panel` 的 `umr_generate_doc`（`panel_start(name, i, upto=…)`，输入是这几句的原文和 token、前面**所有**已有图的句子现在的图和文档级标注（`_before`：改过的也算，各放在一个代码块里，没有五句的限制）、以及这套流程 `umr_generate` 的说明 `sentence_skill`）。
 2. `distribute_generated(sentences, model)` 把回答按句分到 wave 0（载入时前面的句子按现状读，`_as_they_are`：前面某句还有没做完的一步，不妨碍后面的句子有文档级标注；手动加、改文档级关系和恢复暂存时也一样）：每句的 `umr_generate` 步骤直接取这一句的回答，`convert` 检查后照常载入 sentence、document 两波，都算已确认。分之前 `_to_later_sentence` 把涉及两句的文档级关系归到靠后的那一句。某句载不进去就停在那里（后面的句子要读它）。
 3. 生成时 `S.generating` 记着进度（在写哪几句、完成了几句、这一次调用开始的时间、查了几次资料、每句大约几秒）；界面每秒更新进度条、已用时间和估计的剩余时间。每句几秒按模型记在 `localStorage`（`skillparse_generate_rate`），每次调用后用实际用时更新，第一次按 20 秒估。
-3. 中间栏只看一句：工具调用（`sentence_tools`，折叠着，结果点开才取 `tool_result`）、UMR 文本（句级图，后面是文件里原样的文档级标注 `graph(i).document`）、`graphPanel`（默认折叠；点节点 = 把它填进对话框）、按词显示的文档级关系、工具调用（`sentence_tools`，结果点开才取 `tool_result`）。
+3. 中间栏只看一句：工具调用（`sentence_tools`，折叠着，结果点开才取 `tool_result`；下面是人自己查的表单：`tool_specs()` 列出流程里每个工具一次，`call_tool(name, args)` 不属于任何步骤、什么都不存，结果只留在页面的 `ui.asked` 里）、UMR 文本（句级图，后面是文件里原样的文档级标注 `graph(i).document`）、`graphPanel`（默认折叠；点节点 = 把它填进对话框）、按词显示的文档级关系、工具调用（`sentence_tools`，结果点开才取 `tool_result`）。
 4. 文档级关系：`graph(i).doc` 的每一条带两端的词（`a_text`、`b_text`）和 `origin`（哪一步的第几条）。有 `origin` 的可以改：`change_doc_relation(i, origin, relation)`（`relation` 为空 = 删）、`add_doc_relation(i, group, source, relation, target)`（两端是变量或常量，`doc_nodes(i)` 给出可选的节点和它们的词）；都是改那一步的输出（`set_output`）。由事件的 modstr 写出的那条没有 `origin`，在图里改。
 5. 右边的对话只有一个，总是 `global_change`（`scope: document`）：输入是每一句的原文、token、图和对齐，加上人正在看的句号（`index`）；skill.md 里写明评论只说这一句时只改这一句、说全文时各句都改。每条改动带 `sentence`，先 `preview_changes` 画在那一句上，点改动上的句号跳过去看。应用时按句调 `apply_changes(i, changes, name)`。输入里每句还带着它的文档级标注；改动除了改句子图的那几种，还有三种改文档级关系的（`add_doc_relation`、`delete_doc_relation`、`set_doc_relation`：`group`、`source`、`relation`、`target`，两端可以是任何句子的变量或常量），不经过 `apply_change` 规则，由桥接直接做（`_doc_change`），跨句的记到靠后的那一句。
 5. 图上直接改（`graph-view.js` 的 `onConcept`、`onEdge`）：点概念 = `rename_node`，点对着的字 = `set_span`（`3-4`，超出句子会被拒绝），点属性的值 = `set_attribute`（清空 = 删），点关系标签 = `delete_relation` + `add_relation`，也走 `apply_changes`，所以步骤重拆、文档级关系跟着走都和对话改图一样。
-   UMR 文本里也一样（`modes/expert/index.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。
+   UMR 文本里也一样（`modes/expert/edit.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。
 6. 「值得先看的地方」（`sentence_flags(i)`，列表里的数量是 `flag_counts()`）：整篇生成时模型在每句的 `doubts` 里写下最没把握的地方（`{var, note}`，存在那一句 wave 0 的 `umr_generate` 步骤上）；另外按规则查：PropBank 里没有的义项（`no-frame`）、框架里没有的编号角色（`role`）、没有 aspect 的事件、没有时间关系的事件、没对着任何字的节点、还没展开的占位，以及转换和载入时报的问题。都是按现在的图现算的，改好了就消失。
 6. 「重新生成这句」= 这一句 wave 0 的 `umr_generate` 步骤带提示重跑、`convert`、确认（`regenerateSentence`）。「确认，下一句」只是翻到下一句并记下看过（`skillparse_reviewed`）。
+7. 全文视图（`document.js`，`ui.view === 'document'`）：上面是全文（`sentenceLine`：每句一行，token 各一个 span，`data-s` 是句号、`data-k` 是 token 号），下面是 `documentRelations(graphs)`（`components/relations.js`）：每一句 `graph(i).doc` 里 temporal 和 coref 两组的关系合在一起，改标签和删除同单句一样；新关系的两端可以是全文任何节点，`add_doc_relation` 的 `i` 取两端里靠后的那一句（它的文档步骤才能指前面句子的节点）。加关系的表单开着时，点文章里的词把那个词上的节点交给正在选的一端（`offer`）。再下面是每句的 `editableUmr`，折叠着，点开才生成。标词都走 `edit.js` 的 `light([{s, lo, hi}])`：关系行、UMR 里的概念和变量标文章里的词；文章里的词反过来标它参与的关系行。
 
 **学徒（`modes/apprentice/`）**
 
