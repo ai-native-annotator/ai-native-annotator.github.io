@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { jsonText, stable } from '../js/skillparse/diff.js';
+import { jsonText, stable } from '../js/infra/diff.js';
 
 test('an object is one key per line; everything inside [] stays on one line', () => {
   const out = {

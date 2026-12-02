@@ -237,7 +237,24 @@ async function stepThrough(page, max = 80) {
   check('the AI proposes a skill edit from the correction', calls.reflect === 1 && (await page.textContent('.proposal')).includes('test diagnosis'));
   await page.click('button:text-is("应用选中的修改")');
   await page.waitForSelector('.proposal .ok');
-  const stored = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('skillparse_files:web-zh') || '{}')));
+  // every version of an edited skill file is kept in this browser's IndexedDB (js/infra/db.js)
+  const stored = await page.evaluate(async () => {
+    const read = () => new Promise((resolve) => {
+      const open = indexedDB.open('skillparse-kept');
+      open.onerror = () => resolve([]);
+      open.onsuccess = () => {
+        const get = open.result.transaction('kept').objectStore('kept').get('files:web-zh');
+        get.onerror = () => resolve([]);
+        get.onsuccess = () => resolve(Object.keys(get.result || {}));
+      };
+    });
+    for (let k = 0; k < 30; k++) {
+      const paths = await read();
+      if (paths.length) return paths;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return [];
+  });
   check('applying it saves a new version of the skill file', stored.some((p) => p.endsWith('predicate/skill.md')), stored.join(', '));
   await page.click('button:text-is("重跑这一步验证")');
   await page.waitForFunction(() => /重跑后/.test(document.querySelector('.proposal')?.textContent || ''), null, { timeout: 60000 });

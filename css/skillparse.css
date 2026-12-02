@@ -333,7 +333,7 @@ body.busy .status::before { content: ""; display: inline-block; width: 10px; hei
 .pane.folded > .fold-strip span { writing-mode: vertical-rl; letter-spacing: .08em; }
 @media (max-width: 1100px) { .workspace { grid-auto-rows: auto; } .pane:not(.folded) { min-height: 360px; } .pane.folded { min-height: 0; } .pane.folded > .fold-strip { padding: 8px; } .pane.folded > .fold-strip span { writing-mode: horizontal-tb; } }
 
-/* ---- the mode switch, and the two modes that take the place of the four panes (modes.js) ---- */
+/* ---- the mode switch, and the two modes that take the place of the four panes (js/modes/) ---- */
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
 .seg button { border: 0; background: var(--panel); padding: 3px 10px; cursor: pointer; font-size: 12px; color: var(--muted); }
 .seg button + button { border-left: 1px solid var(--line); }

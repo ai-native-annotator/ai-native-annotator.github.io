@@ -22,7 +22,7 @@ import traceback
 
 from common import (CONVERT, FS, GENERATE, GENERATE_WAVE, NOT_BUILT, ROLE_OF, SENTENCE_WAVE, SKILLS, TOKENIZER, TYPER,
                     StepError, jsonable, new_id, node_key, ref_id, unconfirmed, under)
-from prompts import HINT_KEY, HINT_LABEL, HINT_RULE, KNOWN_HEAD, SYSTEM, prompt_value, retry_note
+from prompts import HINT_KEY, HINT_LABEL, HINT_RULE, KNOWN_HEAD, SYSTEM, emit_schema, prompt_value, retry_note
 from tools import load_module, purge_modules, skill_files, skill_tools, tool_spec
 
 
@@ -361,7 +361,8 @@ class Runner:
         p = node["prompt"]
         return {"need": "llm", "node": node["id"], "skill": node["skill"], "system": p["system"],
                 "instructions": p["instructions"], "input": p["input"] + (retry or ""),
-                "emit": jsonable(skill.emit), "tools": [tool_spec(t) for t in skill_tools(skill.path)],
+                "emit": jsonable(skill.emit), "schema": emit_schema(skill.emit),
+                "tools": [tool_spec(t) for t in skill_tools(skill.path)],
                 "retry": bool(retry), "role": ROLE_OF.get(node["skill"], "haiku")}
 
     # -- an answer comes back

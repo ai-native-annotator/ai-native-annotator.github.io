@@ -248,7 +248,7 @@ const check = (label, ok, extra = '') => {
   check('so a sentence an answer left out does not stop the generation', /生成了 14 句/.test(await page.textContent('#status')), await page.textContent('#status'));
   // two nodes that are one concept are merged: one node, the words of both, the edges of both
   const merged = await page.evaluate(async () => {
-    const { py } = await import('./js/skillparse/py.js');
+    const { py } = await import('./js/infra/py.js');
     await py('apply_changes', { i: 4, name: 'global_change', changes: [{ op: 'add_node', var: 'n1', concept: '乙', span: [2, 2], parent: 's5x', role: 'mod' }] });
     const r = await py('apply_changes', { i: 4, name: 'global_change', changes: [{ op: 'merge_nodes', var: 's5x2', into: 's5x', concept: '五-乙' }] });
     const g = await py('graph', { i: 4 });
@@ -257,7 +257,7 @@ const check = (label, ok, extra = '') => {
   check('merge_nodes makes two nodes one, with the new concept and the words of both', merged.ok && merged.nodes.join() === 's5x/五-乙/1-2', JSON.stringify(merged));
   // a step of an earlier sentence that is not finished does not stop a later sentence's document level
   await page.evaluate(async () => {
-    const { py } = await import('./js/skillparse/py.js');
+    const { py } = await import('./js/infra/py.js');
     // sentence 1 gets a second node, whose step is then undone: the sentence waits for it
     await py('apply_changes', { i: 0, name: 'global_change', changes: [{ op: 'add_node', var: 'n1', concept: '甲', span: null, parent: 's1x', role: 'mod' }] });
     const ep = await py('episode', { w: 'sentence', i: 0 });
@@ -267,7 +267,7 @@ const check = (label, ok, extra = '') => {
   // the chat is given the document-level annotation too, and its changes may be of it: a relation
   // between nodes of two sentences is added (kept with the later sentence), relabelled, removed
   const across = await page.evaluate(async () => {
-    const { py } = await import('./js/skillparse/py.js');
+    const { py } = await import('./js/infra/py.js');
     const doc = async (i) => (await py('graph', { i })).document;
     const given = (await py('panel_start', { name: 'global_change', i: 0, comment: 'x' })).input;
     const add = await py('apply_changes', { i: 0, name: 'global_change', changes: [

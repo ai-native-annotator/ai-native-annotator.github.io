@@ -56,7 +56,7 @@ async function main() {
   console.log(`checking ${BASE}`);
   enqueue('index.html');
   // index.html's worker fetches the Python sources listed in this manifest
-  enqueue('js/skillparse/py-worker.js');
+  enqueue('js/infra/py-worker.js');
   enqueue('data/skillparse/MANIFEST.json');
 
   while (queue.length) {

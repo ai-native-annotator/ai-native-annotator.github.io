@@ -51,6 +51,26 @@ def prompt_value(v):
     return json.dumps(jsonable(v), ensure_ascii=False)
 
 
+# a registry type (an `emit` field's) as JSON schema names it
+EMIT_TYPES = {"str": "string", "int": "integer", "float": "number", "bool": "boolean", "dict": "object"}
+
+
+def emit_schema(emit):
+    """A skill's `emit` as the JSON schema of the answer the model must give: the page hands it
+    to the model as the parameters of the `final_result` tool. The answer that comes back is
+    checked against the same `emit` (Runner._check_emit)."""
+    props = {}
+    for k, ty in emit.items():
+        if isinstance(ty, list):                    # one of these values
+            props[k] = {"type": "string", "enum": list(ty)}
+        elif str(ty).startswith("list["):
+            item = EMIT_TYPES.get(str(ty)[5:-1])
+            props[k] = {"type": "array", "items": {"type": item} if item else {}}
+        else:
+            props[k] = {"type": EMIT_TYPES.get(ty, "string")}
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
 def retry_note(error, output):
     """What is added to the input when an answer did not fit: the answer and what is wrong with it."""
     return ("\n\n## Your previous answer was not valid\n%s\n%s\n\nFix the errors and answer again."

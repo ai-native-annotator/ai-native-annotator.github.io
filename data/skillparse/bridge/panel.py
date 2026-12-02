@@ -13,7 +13,7 @@ import os
 import re
 
 from common import CONVERT, GENERATE, GENERATE_WAVE, PANEL_KEYS, TOKENIZER, StepError, jsonable
-from prompts import prompt_value, retry_note
+from prompts import emit_schema, prompt_value, retry_note
 from tools import skill_tools, tool_spec
 
 
@@ -137,7 +137,7 @@ class Panel:
         skill, run = entry["skill"], self.panel_runs[(name, i)]
         p = run["prompt"]
         return {"need": "llm", "skill": name, "system": p["system"], "instructions": p["instructions"],
-                "input": p["input"] + retry, "emit": jsonable(skill.emit),
+                "input": p["input"] + retry, "emit": jsonable(skill.emit), "schema": emit_schema(skill.emit),
                 "tools": [tool_spec(t) for t in skill_tools(skill.path)], "role": entry.get("role") or "haiku",
                 "retry": bool(retry)}
 

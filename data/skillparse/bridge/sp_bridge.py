@@ -26,11 +26,15 @@ from common import FS, SKILLS, StepError, jsonable
 from registry_engine import RegistryEngine
 
 # one procedure per language (sent_type kind: jev, the other model skills kind: agent); see the
-# header of each registry.yaml
+# header of each registry.yaml. The page has this list from here (boot): a procedure added here
+# is offered in the toolbar, with its label
 SKILLSETS = {
-    "web-zh": {"path": SKILLS + "/zh/registry.yaml", "lang": "zh"},
-    "web-en": {"path": SKILLS + "/en/registry.yaml", "lang": "en"},
-    "web-uz": {"path": SKILLS + "/uz/registry.yaml", "lang": "uz"},
+    "web-zh": {"path": SKILLS + "/zh/registry.yaml", "lang": "zh",
+               "label": "中文 · sent_type: Jev, 其余: 所选模型 (R42 + V12)"},
+    "web-en": {"path": SKILLS + "/en/registry.yaml", "lang": "en",
+               "label": "English · sent_type: Jev, rest: the chosen model (umr-tree + V12)"},
+    "web-uz": {"path": SKILLS + "/uz/registry.yaml", "lang": "uz",
+               "label": "O'zbekcha · sent_type: Jev, rest: the chosen model (from English; no PropBank, no gold)"},
 }
 
 # Methods that only read the open document's steps. Between two of them nothing has changed, so
@@ -61,7 +65,8 @@ class Session:
         self.engine = None
 
     def boot(self):
-        return {"python": sys.version.split()[0]}
+        return {"python": sys.version.split()[0],
+                "skillsets": [{"id": k, "lang": s["lang"], "label": s["label"]} for k, s in SKILLSETS.items()]}
 
     def docs(self):
         return documents.list_docs()

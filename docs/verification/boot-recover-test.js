@@ -29,11 +29,11 @@ const check = (label, ok, extra = '') => {
   const ctx = await browser.newContext({ locale: 'zh-CN' });
   await ctx.addInitScript(() => localStorage.setItem('skillparse_lang', 'zh'));
   const page = await ctx.newPage();
-  const real = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'skillparse', 'core.js'), 'utf8');
+  const real = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'state', 'session.js'), 'utf8');
   const old = real.replace('export async function afterChange', 'async function afterChange');
   const served = { old: 0, refreshed: 0, loads: 0 };
   let held = true;                       // the browser still holds the old core.js
-  await ctx.route('**/js/skillparse/core.js', async (route) => {
+  await ctx.route('**/js/state/session.js', async (route) => {
     const past = route.request().resourceType() === 'fetch';
     if (past) { held = false; served.refreshed++; }
     if (!held) return route.continue();

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { outputPenman, docNodes } from '../js/skillparse/penman-view.js';
+import { outputPenman, docNodes } from '../js/components/penman-view.js';
 
 test('a predicate fragment is Penman with <node: …> for the parts built later', () => {
   const out = outputPenman(
