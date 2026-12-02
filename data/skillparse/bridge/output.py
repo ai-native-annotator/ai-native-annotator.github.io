@@ -9,6 +9,7 @@ throws it away around every call that may change a step.
 """
 import json
 import re
+import types
 
 from common import SENTENCE_WAVE, TYPER, node_key
 
@@ -33,10 +34,69 @@ class Output:
         relations = [[dict(r, origin=[d["id"], k]) if isinstance(r, dict) else r
                       for d in self._steps("document", i) if d["status"] == "ok"
                       for k, r in enumerate((d.get("output") or {}).get("relations") or [])] for i in n]
-        parts = assemble(self.doc, [self._steps(SENTENCE_WAVE, i) for i in n], relations, auto_align)
+        # a sentence whose alignment was settled (settle_alignment) has what it has: no guessing
+        fill = [bool(auto_align) and not ((self.eps.get(SENTENCE_WAVE) or {}).get(i) or {}).get("aligned") for i in n]
+        parts = assemble(self.doc, [self._steps(SENTENCE_WAVE, i) for i in n], relations, fill)
         if self.reading:
             self.assembled[auto_align] = parts
         return parts
+
+    @staticmethod
+    def _graph_node(step, local):
+        """The node a step's fragment has under a variable of its own (the dict itself), or None."""
+        o = step.get("output") if isinstance(step, dict) else None
+        g = o.get("graph") if isinstance(o, dict) else None
+        return next((x for x in (g or {}).get("nodes") or [] if isinstance(x, dict) and x.get("var") == local), None) \
+            if isinstance(g, dict) else None
+
+    def settle_alignment(self, i, only=None, keep=None):
+        """Sentence i's alignment is settled, once: a node with no words of its own whose concept is
+        written in the sentence takes those words (umroutputhandler._fill_alignments: the first such
+        place no other node has), and keeps them. They are written on the node, in the step that
+        made it, as `found` beside its `span` (which goes on saying that nobody gave it words: two
+        such nodes are still two nodes). So they no longer depend on the concept staying what it
+        is; and from then on nothing of this sentence is guessed again: a node that has no words
+        has none until a person or a model gives it some.
+
+        Called when a sentence's graph arrives whole: loaded from a file, generated, or made again
+        after changes (then `keep`: {variable: [first, last]}, the words found before, put back;
+        and `only`: the variables the changes added, the only ones still looked for). Returns how
+        many nodes took words."""
+        from umroutputhandler import assemble, _align
+        i = int(i)
+        ep = (self.eps.get(SENTENCE_WAVE) or {}).get(i)
+        if not ep:
+            return 0
+        steps = self._steps(SENTENCE_WAVE, i)
+        # this sentence alone (its words are looked for in it, whatever the other sentences have)
+        alone = types.SimpleNamespace(sents=[self.doc.sents[i]], lang=self.doc.lang, doc_id=self.doc.doc_id)
+
+        def node_of(part, var):
+            p = part["provenance"].get(var) or {}
+            return None if p.get("unfilled") else self._graph_node(ep["nodes"].get(p.get("node") or ""), p.get("var"))
+
+        if keep is not None:
+            # every node of the sentence has the words found for it before, or none: a step kept as
+            # it was through the changes still has its own, and a node that was told its words (or
+            # that it has none) is not in `keep`
+            part = assemble(alone, [steps], [[]], False)[0]
+            for var in part["provenance"]:
+                node = node_of(part, var)
+                if node is None:
+                    continue
+                node.pop("found", None)
+                if var in keep and _align(node.get("span")) == "0-0":
+                    node["found"] = [int(keep[var][0]), int(keep[var][1])]
+        part = assemble(alone, [steps], [[]], True)[0]
+        settled = 0
+        for _, var, a in part["added"]:
+            node = node_of(part, var)
+            if node is None or (only is not None and var not in only):
+                continue
+            node["found"] = [int(x) for x in a.split("-")]
+            settled += 1
+        ep["aligned"] = True
+        return settled
 
     def render(self, auto_align=True):
         """The .umr file: its text, each sentence's block, the alignments filled in, and which step
@@ -53,7 +113,7 @@ class Output:
         concept, alignment (and the words there) and the step that made it; the edges between
         variables; the attributes (constants); and the sentence's document-level relations."""
         import penman
-        from umroutputhandler import EMPTY, umr_blocks
+        from umroutputhandler import EMPTY, _align, umr_blocks
         parts = self._assembled(auto_align)
         sent, part = self.doc.sents[int(i)], parts[int(i)]
         align, prov = dict(part["align"]), part["provenance"]
@@ -72,11 +132,16 @@ class Output:
             res["error"] = "%s: %s" % (type(e).__name__, e)
             return res
         res["top"] = g.top
+        made = ((self.eps.get(SENTENCE_WAVE) or {}).get(int(i)) or {}).get("nodes") or {}
         for v, _, concept in g.instances():
             a = align.get(v, "0-0")
             lo, hi = (int(x) for x in a.split("-"))
             p = prov.get(v) or {}
-            res["nodes"].append({"var": v, "concept": concept, "align": a, "auto": v in added,
+            # auto: nobody chose these words: they were found from the concept, just now (added) or
+            # when the sentence's alignment was settled (then they are kept on the step's node: settled)
+            kept = self._graph_node(made.get(p.get("node") or ""), p.get("var")) if not p.get("unfilled") else None
+            settled = bool(kept and kept.get("found")) and a != "0-0" and _align(kept.get("span")) == "0-0"
+            res["nodes"].append({"var": v, "concept": concept, "align": a, "auto": v in added or settled, "settled": settled,
                                  "words": " ".join(tokens[lo - 1:hi]) if lo > 0 else "",
                                  "node": p.get("node"), "skill": p.get("skill"), "local": p.get("var"),
                                  "unfilled": bool(p.get("unfilled"))})

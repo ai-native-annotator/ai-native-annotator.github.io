@@ -80,6 +80,21 @@ class Flags:
                 flag("unaligned", v)
         return flags
 
+    def forget_doubts(self, variables):
+        """A person has changed these nodes (their concept, an edge, an attribute, a relation of
+        theirs): what the model said it was unsure of about them has been looked at, and goes. A
+        doubt about the sentence as a whole (it names no node) stays until the sentence is written
+        again."""
+        by_sentence = {}
+        for v in variables or ():
+            m = re.match(r"s(\d+)[A-Za-z]", str(v or ""))
+            if m:
+                by_sentence.setdefault(int(m.group(1)) - 1, set()).add(str(v))
+        for i, names in by_sentence.items():
+            for n in self._steps(GENERATE_WAVE, i):
+                if n.get("doubts"):
+                    n["doubts"] = [d for d in n["doubts"] if str(d.get("var") or "").strip() not in names]
+
     def flag_counts(self):
         """How many flags each sentence that has a graph has (sentence_flags), for the list of sentences."""
         out = []

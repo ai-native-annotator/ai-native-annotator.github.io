@@ -39,7 +39,7 @@ class Changes:
         align = {}
         for n in g["nodes"]:
             lo, hi = (int(x) for x in str(n.get("align") or "0-0").split("-"))
-            if lo > 0:
+            if lo > 0 and not n.get("settled"):         # words only found for it are not an alignment it was given
                 align[n["var"]] = [lo, hi]
         extra = []
         for n in g["nodes"]:
@@ -111,6 +111,8 @@ class Changes:
                     raise StepError("set_doc_relation needs the new label (relation)")
                 if not dry:
                     self.change_doc_relation(j, rows[0]["origin"], None if op == "delete_doc_relation" else rel)
+            if not dry:
+                self.forget_doubts({src, tgt})
         except StepError as e:
             return {"ok": False, "why": str(e), "sentence": j + 1}
         return {"ok": True, "sentence": j + 1}
@@ -247,6 +249,20 @@ class Changes:
                 changed.append(nid)
         self.refs[i] = refs
         followed = self._follow_vars(sent.index, old_ref, refs)
+        if old_ep.get("aligned"):
+            # the sentence's alignment was settled and stays as it is: the words found for a node go
+            # back on it (unless these changes gave it words, or said it has none), and only a node
+            # the changes added, and gave no words, is looked for in the sentence (once, as the others were)
+            import penman
+            new = set(penman.decode(out["graph"]).variables()) - set(penman.decode(work).variables())
+            told = {c.get(k) for c, a in zip([c for c in changes or [] if isinstance(c, dict)], out.get("applied") or [])
+                    if a.get("ok") and c.get("op") in ("set_span", "merge_nodes") for k in ("var", "into")}
+            found = {n["var"]: [int(x) for x in n["align"].split("-")] for n in g["nodes"]
+                     if n.get("settled") and n["var"] not in told}
+            self.settle_alignment(i, only=new, keep=found)
+        # what the model was unsure of about a node a person has now changed has been dealt with
+        done = [c for c, a in zip([c for c in changes or [] if isinstance(c, dict)], out.get("applied") or []) if a.get("ok")]
+        self.forget_doubts({c.get(k) for c in done for k in ("var", "source", "target", "into", "parent")})
         self._mark_stale(SENTENCE_WAVE, i)
         return {"applied": out.get("applied") or [], "problems": (out.get("problems") or []) + ld.problems,
                 "kept": len(kept), "changed": sorted(changed, key=node_key), "doc_followed": followed,

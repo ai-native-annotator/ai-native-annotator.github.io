@@ -256,6 +256,104 @@ class Flags(unittest.TestCase):
         self.assertIn("no-frame", [f["kind"] for f in call("sentence_flags", i=0)])
 
 
+def generated(name, doubts=()):
+    """One Chinese sentence generated whole: 吃 is given its word, 海绵 is given none."""
+    call("import_doc", name=name, text="它们吃海绵。\n", fmt="txt-lines", lang="zh")
+    call("open", skillset="web-zh", doc=name)
+    sentence = {"index": 1, "graph": "(s1x / 吃-01 :aspect activity :ARG1 (s1x2 / 海绵))", "alignment": {"s1x": [3, 3]},
+                "document": "(s1s0 / sentence)", "doubts": list(doubts)}
+    res = call("distribute_generated", sentences=[sentence], model="by hand")
+    assert res == {"made": [1], "errors": []}, res
+    return sentence
+
+
+def node(var, auto_align=False):
+    return next(n for n in call("graph", i=0, auto_align=auto_align)["nodes"] if n["var"] == var)
+
+
+class Alignment(unittest.TestCase):
+    """A sentence that arrives whole (generated, or loaded from a file) has its alignment settled
+    then: what can be found is found once and kept, and nothing is guessed afterwards."""
+
+    def test_words_found_for_a_node_are_kept_from_the_start(self):
+        generated("al_found")
+        n = node("s1x2")                               # asked for without anything filled in
+        self.assertEqual((n["align"], n["words"], n["auto"], n["settled"]), ("4-5", "海 绵", True, True))
+        self.assertEqual((node("s1x")["align"], node("s1x")["auto"]), ("3-3", False))     # the model's own
+        self.assertIn("s1x2: 4-5", call("render", auto_align=False)["text"])
+
+    def test_a_concept_changed_keeps_the_words_it_had(self):
+        generated("al_rename")
+        call("apply_changes", i=0, changes=[{"op": "rename_node", "var": "s1x2", "concept": "海洋"}], name="global_change")
+        n = node("s1x2")
+        self.assertEqual((n["concept"], n["align"], n["settled"]), ("海洋", "4-5", True))
+        # and so does a change elsewhere in the sentence
+        call("apply_changes", i=0, changes=[{"op": "set_attribute", "var": "s1x", "attribute": "aspect", "value": "state"}],
+             name="global_change")
+        self.assertEqual(node("s1x2")["align"], "4-5")
+
+    def test_nothing_is_guessed_after_the_alignment_is_settled(self):
+        generated("al_none")
+        # a person says the node stands for no word: it has none, though its concept is in the sentence
+        call("apply_changes", i=0, changes=[{"op": "set_span", "var": "s1x2", "span": None}], name="global_change")
+        self.assertEqual(node("s1x2", auto_align=True)["align"], "0-0")
+        # and words a person gives it are its own, not found ones
+        call("apply_changes", i=0, changes=[{"op": "set_span", "var": "s1x2", "span": [4, 5]}], name="global_change")
+        n = node("s1x2")
+        self.assertEqual((n["align"], n["auto"], n["settled"]), ("4-5", False, False))
+
+    def test_a_node_added_later_is_looked_for_once(self):
+        generated("al_added")
+        call("apply_changes", i=0, name="global_change", changes=[
+            {"op": "add_node", "var": "n1", "concept": "它们", "span": None, "parent": "s1x", "role": "ARG0"}])
+        added = next(n for n in call("graph", i=0, auto_align=False)["nodes"] if n["concept"] == "它们")
+        self.assertEqual((added["align"], added["settled"]), ("1-2", True))
+        self.assertEqual(node("s1x2")["align"], "4-5")          # the one found before is where it was
+
+    def test_a_loaded_file_is_settled_too_and_what_is_kept_comes_back(self):
+        # the file gives 海绵 no alignment
+        text = ("#" * 80 + "\n# :: snt1\nIndex: 1 2 3 4 5 6\nWords: 它 们 吃 海 绵 。\n\n# sentence level graph:\n"
+                "(s1x / 吃-01\n    :ARG1 (s1x2 / 海绵))\n\n# alignment:\ns1x: 3-3\ns1x2: 0-0\n\n"
+                "# document level annotation:\n(s1s0 / sentence)\n")
+        call("import_doc", name="al_file", text=text, fmt="umr-load", lang="zh")
+        call("open", skillset="web-zh", doc="al_file")
+        self.assertEqual((node("s1x2")["align"], node("s1x2")["settled"]), ("4-5", True))
+        state = call("snapshot")
+        call("import_doc", name="al_file", text=text, fmt="umr", lang="zh")
+        call("open", skillset="web-zh", doc="al_file")
+        call("restore", state=state)
+        self.assertEqual((node("s1x2")["align"], node("s1x2")["settled"]), ("4-5", True))
+
+    def test_a_sentence_annotated_step_by_step_is_still_looked_at_each_time(self):
+        # nothing arrived whole: its steps come one by one, and a node without words is shown with
+        # the words its concept is found at only while it is asked for
+        loaded("al_steps")
+        self.assertFalse(any(n["settled"] for n in call("graph", i=0)["nodes"]))
+
+
+class Doubts(unittest.TestCase):
+    DOUBTS = [{"var": "s1x", "note": "义项不确定：也可能是 02"}, {"var": "s1x2", "note": "也可能是地名"}, {"note": "整句的结构拿不准"}]
+
+    def doubts(self):
+        return [(f["var"], f["note"]) for f in call("sentence_flags", i=0) if f["kind"] == "doubt"]
+
+    def test_what_the_model_doubted_is_shown_with_its_sentence(self):
+        generated("db_shown", self.DOUBTS)
+        self.assertEqual(self.doubts(), [("s1x", "义项不确定：也可能是 02"), ("s1x2", "也可能是地名"), (None, "整句的结构拿不准")])
+
+    def test_a_doubt_goes_once_a_person_has_changed_the_node_it_is_about(self):
+        generated("db_changed", self.DOUBTS)
+        call("apply_changes", i=0, changes=[{"op": "rename_node", "var": "s1x2", "concept": "海洋"}], name="global_change")
+        self.assertEqual([v for v, _ in self.doubts()], ["s1x", None])
+
+    def test_no_doubt_outlives_the_sentence_being_written_again(self):
+        sentence = generated("db_again", self.DOUBTS)
+        call("step", w="generate", i=0, nid="0")
+        done = call("complete", w="generate", i=0, nid="0", output={k: sentence[k] for k in ("graph", "alignment", "document")})
+        self.assertEqual(done["status"], "ok")
+        self.assertEqual(self.doubts(), [])
+
+
 class Kept(unittest.TestCase):
     def test_kept_work_is_put_back_as_it_was(self):
         loaded("keep")

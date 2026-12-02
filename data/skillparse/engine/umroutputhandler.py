@@ -93,7 +93,10 @@ def assemble(annotation, steps, relations, fill_alignments=False):
     for i, sent in enumerate(annotation.sents):
         g = graphs[sent.index]
         graph, align = g.render()
-        added = _fill_alignments(align, g.concepts, sent.tokenized_text, annotation.lang) if fill_alignments else []
+        # fill_alignments: for every sentence, or a list saying it per sentence (a sentence whose
+        # alignment has been settled is not guessed at again)
+        fill = fill_alignments[i] if isinstance(fill_alignments, (list, tuple)) else fill_alignments
+        added = _fill_alignments(align, g.concepts, sent.tokenized_text, annotation.lang) if fill else []
         prov = {u.var: {"node": node_id, "skill": g.nodes[node_id]["skill"], "var": local}
                 for node_id, f in g.frags.items() for local, u in f.local.items()}
         for node_id, f in g.frags.items():
@@ -344,7 +347,8 @@ def _normalise(graph, open_items, outside_items=None):
     for nd in graph.get("nodes") or []:
         if isinstance(nd, dict) and nd.get("var") and nd.get("concept") and str(nd["var"]) not in seen:
             seen.add(str(nd["var"]))
-            nodes.append({"var": str(nd["var"]), "concept": _concept(nd["concept"]), "span": nd.get("span")})
+            nodes.append({"var": str(nd["var"]), "concept": _concept(nd["concept"]), "span": nd.get("span"),
+                          "found": nd.get("found")})
     if not nodes:
         return None
     opened = {}
@@ -448,7 +452,10 @@ class _SentenceGraph:
             return None
         local = {}
         for nd in frag["nodes"]:
-            u = _UNode(self._var(nd["concept"], nd["var"]), nd["concept"], _align(nd.get("span")))
+            # a node with no words of its own may have had some found for it (`found`: the page's
+            # settle_alignment): they are its alignment, while its span still says nobody gave it any
+            u = _UNode(self._var(nd["concept"], nd["var"]), nd["concept"],
+                       _align(nd.get("span")) if _align(nd.get("span")) != "0-0" else _align(nd.get("found")))
             local[nd["var"]] = u
             self.align.append((u.var, u.align))
         f = _Frag(local, local[frag["nodes"][0]["var"]], frag)

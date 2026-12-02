@@ -320,7 +320,8 @@ async function changeGraph(i, changes) {
  * old concept, so it is written down first.
  */
 function renamed(n, concept) {
-  const span = n.auto && n.align && n.align !== '0-0' ? n.align.split('-').map(Number) : null;
+  // (words kept for it when its sentence's alignment was settled stay with it by themselves: n.settled)
+  const span = n.auto && !n.settled && n.align && n.align !== '0-0' ? n.align.split('-').map(Number) : null;
   return [...(span ? [{ op: 'set_span', var: n.var, span }] : []), { op: 'rename_node', var: n.var, concept }];
 }
 

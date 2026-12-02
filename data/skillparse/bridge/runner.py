@@ -575,7 +575,8 @@ class Runner:
         self._drop_gens(w, i, nid)
         node.update(status="pending", output=None, stored={}, error=None, rounds=[], prompt=None, human=False,
                     children=[], dropped=[], rules=[], tool_calls=[], retried=False, problems=[],
-                    confirmed=False, loaded=False, model=None)
+                    confirmed=False, loaded=False, model=None,
+                    doubts=[])      # what the model doubted was about the answer that is gone
         self._mark_stale(w, int(i))
         return self.episode(w, i)
 

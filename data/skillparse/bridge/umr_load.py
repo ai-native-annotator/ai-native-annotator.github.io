@@ -493,6 +493,7 @@ class Loader:
                 hows.add(self.how)
                 if got:
                     per[i] = got
+                e.settle_alignment(i)           # what the file left unaligned is looked for once, now
             refs = {}
             for i in range(n):
                 refs.update(per.get(i) or {})
@@ -523,6 +524,7 @@ def load_generated(engine, i, graph, alignment, document):
     with ld.loading():
         refs = ld.sentence(i, block) or {}
         engine.refs[i] = refs
+        engine.settle_alignment(i)              # before the document level reads the sentence's nodes
         # the nodes of this and every earlier sentence, from their graphs as they are now (loaded,
         # generated, or annotated step by step), as the document wave names them
         known = engine.node_refs(i)
