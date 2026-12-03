@@ -21,12 +21,12 @@ They are three views of the same annotation; switch at any time, and everything 
 - **Apprentice** (for understanding): nothing is generated ahead. On the left, the sentence's graph so far (or its UMR text); on the right, **how the sentence is cut piece by piece** (each piece under the piece it was cut from, with its kind and the concepts written for it), and under that the step picked: its piece of the sentence, what it decides, the skill's full instructions, what it looked up, its answer, what it cuts the piece into. A click on a line, on a node of the drawing, or on a variable of the UMR text shows that step (its nodes are marked in both). For the step waiting for you, Enter if it is right. **Any step** (of a finished sentence or a loaded file too) can be corrected by hand, or run again with a hint (Tab). The sentence graphs first, then the document level.
 - **Raw**: the four panes described below, everything by hand.
 
-## 0.5 Several annotators and moderation (GitHub ▾, and Moderate in the toolbar)
+## 0.5 Several annotators and adjudication (GitHub ▾, and Adjudicate in the toolbar)
 
-Annotations live in a GitHub repository, and moderation is done entirely with git. First put a GitHub token in ⚙ Settings (kept in this browser only, sent only to api.github.com; a fine-grained token for the one repository is best: Contents read and write, Pull requests read and write).
+Annotations live in a GitHub repository, and adjudication is done entirely with git. First put a GitHub token in ⚙ Settings (kept in this browser only, sent only to api.github.com; a fine-grained token for the one repository is best: Contents read and write, Pull requests read and write).
 
 - **An annotator**: "GitHub ▾ → Open a file from GitHub", give the repository (`owner/name`, or paste the file's address), pick a `.txt` (the text) or `.umr` file, and annotate as usual (in any mode). Then "GitHub ▾ → Submit my annotation": the annotation is written to a branch of your own, `annotate/<your login>/<file>`, and a pull request to the base branch is opened. Without write access the repository is forked to your account first and the pull request comes from the fork. Submitting again updates the same pull request. The annotation of `a.txt` is kept as `a.umr` next to it.
-- **The moderator**: switch to Moderate, give the repository (in full) and, if you like, a keyword of the file name, and click "Find annotations". Annotators annotate the same file each on a branch of their own, so the result is listed by **file**: one line with a tick for each annotation of that file on the different branches, with no branch to type. An annotation is an open pull request (named after the branch it goes to; after its author when that is the default branch) or a `.umr` kept on a branch itself (when it differs from the default branch's). Under a file, tick two or more and click "Moderate this file"; the result is merged into the default branch.
+- **The adjudicator**: switch to Adjudicate, give the repository (in full) and, if you like, a keyword of the file name, and click "Find annotations". Annotators annotate the same file each on a branch of their own, so the result is listed by **file**: one line with a tick for each annotation of that file on the different branches, with no branch to type. An annotation is an open pull request (named after the branch it goes to; after its author when that is the default branch) or a `.umr` kept on a branch itself (when it differs from the default branch's). Under a file, tick two or more and click "Adjudicate this file"; the result is merged into the default branch.
   - **Agreement**: by AnCast++ (Sun & Xue 2024; `umr4nlp/ancast` vendored as released and run in the browser with its defaults). For every two annotators: the F of the sentence graphs, of modality, of temporal relations, of coreference, and the comprehensive F, and how many sentences are identical; each sentence also has its own AnCast F. The numbers are those of `ancast -s doc`. numpy is downloaded the first time.
   - **The base**: the merged version starts, whole, as one of the annotations: the base (the first, unless you pick another at the top left: every sentence that differs and was not worked on yet starts again from it; a sentence already worked on keeps its base). Sentences identical in all annotations need nothing; in the list ✓ is identical, ○ has changes to decide (with the sentence's F and how many), ● is decided.
   - A sentence that differs: on the left **the base** (the sentence as the merged version has it now), with what the other annotation has differently drawn on it in colour, as a proposed change is anywhere in the page (green: what the other has more; red, struck out: what it does not have; orange: written differently); on the right the other annotation itself (its nodes under the base's names, to read beside it), with "Make it the base of this sentence". Below, the **changes** one by one (concept, attribute, role, alignment, a node or relation only one has, document-level relations), each saying what the two have and what taking it would change. With more than two annotations, pick which one is beside the base.
@@ -36,13 +36,13 @@ Annotations live in a GitHub repository, and moderation is done entirely with gi
   - A branch the repository does not have yet (to collect the annotations on a branch `annotations`, say) is made from the default branch when an annotation is submitted to it, and when merging.
   - What was fetched and decided is kept in this browser; after a reload the work goes on.
 
-## 1. Procedures and waves
+## 1. Procedures and stages
 
 - **Three languages**: Chinese (web-zh), English (web-en), Uzbek (web-uz), picked from the document's language.
-- **Wave 1 · generate** (optional): a model writes a sentence's whole graph, alignment and document-level annotation at once, which are then taken apart into the steps of the next two waves.
-- **Wave 2 · sentence**: the sentence graph built step by step, one skill per step.
-- **Wave 3 · document**: the document level, in three steps side by side (1, 2, 3) that do not touch each other: modal, temporal, coref.
-- A document opens on wave 1; it is optional: switch to wave 2 to annotate step by step from the start.
+- **Stage 1 · generate** (optional): a model writes a sentence's whole graph, alignment and document-level annotation at once, which are then taken apart into the steps of the next two stages.
+- **Stage 2 · sentence**: the sentence graph built step by step, one skill per step.
+- **Stage 3 · document**: the document level, in three steps side by side (1, 2, 3) that do not touch each other: modal, temporal, coref.
+- A document opens on stage 1; it is optional: switch to stage 2 to annotate step by step from the start.
 
 ## 2. Documents
 
@@ -53,15 +53,15 @@ Annotations live in a GitHub repository, and moderation is done entirely with gi
   - the language is detected, or you choose it (choose it for Uzbek).
 - Imported documents and your progress are kept in this browser; after a reload the page offers to restore them.
 
-## 3. Wave 1: whole sentences
+## 3. Stage 1: whole sentences
 
 - **umr_generate** writes the sentence's graph (penman), alignment and document-level annotation, looking at every sentence before it as it is now (corrections included). GPT-6.1 Sol by default, Opus 5.5 as an option.
-- **convert** checks the result (does the graph parse, are the alignments inside the sentence, are the variables in the document-level annotation there) and, once confirmed, takes it apart into steps of waves 2 and 3, tagged "generated".
+- **convert** checks the result (does the graph parse, are the alignments inside the sentence, are the variables in the document-level annotation there) and, once confirmed, takes it apart into steps of stages 2 and 3, tagged "generated".
 - **▶▶ Generate all** generates and converts every sentence in turn, and stops at a sentence that fails.
 - **Uzbek is tokenized first**: the rule step tokenizer does more than split at spaces. Punctuation and quotes are split off, forms like 2023-yil, kecha-yu and kelasizmi? are split, and compounds and suffixes are not.
-- For a step no model ran (generated in wave 1, or loaded from a .umr file), the page runs a PropBank lookup for each concept with a sense number; you can see them in the "Tool calls" tab.
+- For a step no model ran (generated in stage 1, or loaded from a .umr file), the page runs a PropBank lookup for each concept with a sense number; you can see them in the "Tool calls" tab.
 
-## 4. Wave 2: step by step
+## 4. Stage 2: step by step
 
 - **The tree of steps**: sent_type decides what a piece is (asking Jev), and hands it to discourse, predicate, np_phrase or special_entity, down to the stop leaves.
 - **Each finished step is confirmed** before the sentence's next step starts:
@@ -76,11 +76,11 @@ Annotations live in a GitHub repository, and moderation is done entirely with gi
   - Graph (click a node to go to the step that wrote it, hover to see its aligned words);
   - UMR text (the variables are links).
 - **All sentences: next step** runs each sentence's next step.
-- **Models**: the toolbar switches the model: Anthropic's Haiku, Sonnet, Opus, Fable and OpenAI's GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra, each from cheap to strong. On wave 1 it picks the model that writes whole sentences; on the other waves, the agent steps' model.
-- **Timer**: per sentence and per wave.
+- **Models**: the toolbar switches the model: Anthropic's Haiku, Sonnet, Opus, Fable and OpenAI's GPT-6 Luna, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra, each from cheap to strong. On stage 1 it picks the model that writes whole sentences; on the other stages, the agent steps' model.
+- **Timer**: per sentence and per stage.
 - **The four panes fold**: context, skills, the work in the middle and AI; the ⟨ in a pane's title folds it to a strip, and the strip opens it again; the other panes widen.
 
-## 5. Wave 3: the document level
+## 5. Stage 3: the document level
 
 - **modal** is written by a rule (following umr-tool's conversion), with no model call.
 - **temporal and coref** are annotated by a model, for the sentence and its relations to the sentences before it.

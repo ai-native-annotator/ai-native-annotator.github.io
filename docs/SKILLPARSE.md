@@ -44,7 +44,7 @@
 | `js/services/models/` | 调模型：`settings.js`（有哪些模型、每个角色用哪个、走哪条线路、key）、`anthropic.js`、`openai.js`（OpenRouter 的 chat completions 和 OpenAI 的 `/v1/responses`）、`jev.js`、`http.js`；`index.js` 是 `llm()` 和对外的出口 |
 | `js/services/github.js` | GitHub REST：取文件、开分支、提 pull request、合并 |
 | `js/services/skill-files.js` | 这个浏览器改过的 skill 文件及其版本 |
-| `js/state/session.js` | 页面状态 `S`、`render()`、打开文档、选 wave / 句子 / 步骤、暂存调度、人工修改 |
+| `js/state/session.js` | 页面状态 `S`、`render()`、打开文档、选阶段 / 句子 / 步骤、暂存调度、人工修改 |
 | `js/state/runner.js` | 运行步骤：`drive` / `runNode` / `runNext` / `runNextAll`、确认、并发槽、停止 |
 | `js/state/panel.js` · `generate.js` | 右栏的 skill（`user_panel`）；整篇、整句生成 |
 | `js/state/modes.js` | 四种模式的切换 |
@@ -53,7 +53,7 @@
 | `js/components/relations.js` · `change-line.js` | 文档级关系的查看和修改；一条改动写成一行 |
 | `js/components/dialogs.js` · `github-ui.js` | 设置、导入、导出、询问是否恢复暂存；GitHub 菜单（打开仓库里的文件、提交标注） |
 | `js/components/layout.js` · `timer.js` · `md.js` | 四栏折叠；计时；skill.md 的 Markdown 渲染 |
-| `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（wave、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
+| `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（阶段、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
 | `js/modes/expert/` | 专家模式：`index.js`（列表、对话、一句的视图）、`state.js`（两次绘制之间记着的东西）、`edit.js`（就地改：UMR 文本和图上的概念、关系、属性、对齐；句子里标词）、`tools.js`（这一句的工具调用和人自己查）、`document.js`（全文视图）、`strings.js` |
 | `js/modes/moderate/` | 审定模式：`index.js`（列表和总的绘制）、`state.js`（界面状态、存在浏览器里的 session）、`work.js`（合并版本：按蓝本放进去、换蓝本、数还有几处）、`setup.js`（找标注、开始）、`sentence.js`（一句：蓝本、对方的修改、三种决定）、`merge.js`（合并）、`strings.js` |
 | `js/modes/apprentice/` | 学徒模式：`index.js` 和 `strings.js` |
@@ -66,7 +66,7 @@
 | `bridge/sp_bridge.py` | 唯一入口 `call`、页面能调的方法清单（`METHODS`，其中只读的是 `READS`）、`Session`（文档、skill 文件、多人标注的比较） |
 | `bridge/registry_engine.py` | 打开的文档的引擎 `RegistryEngine`：由下面几个模块拼成一个类 |
 | `bridge/runner.py` | 一步一步跑 registry：一步怎么问、怎么答、怎么检查、确认、修改 |
-| `bridge/worktree.py` | 一个 wave 读到的东西：文档、前面的 wave 建好的树、一句的节点表 |
+| `bridge/worktree.py` | 一个阶段读到的东西：文档、前面的阶段建好的树、一句的节点表 |
 | `bridge/output.py` | 步骤拼成的结果：`.umr`、一句的图（节点和边）、步骤树的文字 |
 | `bridge/kept.py` | 暂存的快照（`snapshot` / `restore`）、训练数据、导出 |
 | `bridge/tools.py` | skill 的工具：找到、描述给模型、替一步运行 |
@@ -74,7 +74,7 @@
 | `bridge/relations.py` | 文档级关系的手工修改，以及某一步改了之后关系跟着节点走 |
 | `bridge/changes.py` | 改图：预览（每处差别着色）、执行 |
 | `bridge/flags.py` | 专家模式「值得先看的地方」 |
-| `bridge/documents.py` · `prompts.py` · `common.py` | `/sp/docs` 下的文档；给模型的提示词和答案的 schema；路径、wave 和 skill 的名字、步骤编号 |
+| `bridge/documents.py` · `prompts.py` · `common.py` | `/sp/docs` 下的文档；给模型的提示词和答案的 schema；路径、阶段和 skill 的名字、步骤编号 |
 | `bridge/umr_load.py` | 把已有 `.umr` 的标注拆成步骤 |
 | `bridge/iaa.py` | 多人标注的比较（AnCast++） |
 | `skills/zh` · `en` · `uz` | 各语言自己的文件：skill.md；中文另有 sent_type 的 `prompts.yaml`，乌兹别克语另有自己的 `registry.yaml`（先分词）和 `tokenizer` |
@@ -148,11 +148,11 @@ Worker 是单线程的，所有 `py()` 调用按顺序排队执行。模型请�
 
 | 方法 | 作用 |
 |---|---|
-| `describe()` | waves、skills（kind、emit、文件、dispatcher 规则）、共用文件、窗口设置 |
-| `items(w)` | 这个 wave 的 for_each 项和各自状态（new / pending / review / error / done，可带 +stale） |
+| `describe()` | 阶段、skills（kind、emit、文件、dispatcher 规则）、共用文件、窗口设置 |
+| `items(w)` | 这个阶段的 for_each 项和各自状态（new / pending / review / error / done，可带 +stale） |
 | `episode(w, i)` | 一项的步骤树（每步 id、skill、kind、状态、是否确认 / 人工 / 导入、提示、摘要）、`awaiting`、`needs` |
 | `node(w, i, nid)` | 一步的全部数据：输入、输出、Jev 轮次、提示词、工具调用、错误 |
-| `needs(w, i)` | 这一项读的前一波里还没完成并确认的项 |
+| `needs(w, i)` | 这一项读的前一阶段里还没完成并确认的项 |
 | `start(w, i)` | （重新）开始一项：算上下文和起点输入，建根步骤（pending） |
 | `next_step(w, i)` | 下一步是谁：`{node}` / `{running}` / `{awaiting}` / `{done}` |
 | `step(w, i, nid, hint?)` | 开始跑一步（见 6.2）；返回 `{done…}` 或 `{need: 'jev' \| 'llm', …}` |
@@ -182,7 +182,7 @@ Worker 是单线程的，所有 `py()` 调用按顺序排队执行。模型请�
    - 有 `<doc>.annotation`（以「载入已有的标注」导入的）就 `umr_load.load()`，报告放进 `loaded`。
 3. 把这个浏览器改过的 skill 文件写回 `/sp`（`services/skill-files.js` 的最新版本 → `write_file`），再 `describe`。
 4. 查 IndexedDB 有没有这篇文档 + 这套流程的暂存（`workKey = "<skillset>|<doc>"`）：有就弹「接着上次的继续？」
-   - 继续：`py('restore', {state})`，回到上次的 wave 和句子；
+   - 继续：`py('restore', {state})`，回到上次的阶段和句子；
    - 重新开始：删掉暂存；
    - 关掉对话框：这次从头开始，但暂存先留着。
 5. `refresh()` 画出各栏，记下 `lastOpen`，恢复自动暂存，状态栏显示载入 / 恢复的报告。
@@ -213,7 +213,7 @@ Worker 是单线程的，所有 `py()` 调用按顺序排队执行。模型请�
 - 提示框里：**Enter** 带提示重跑，**Shift+Enter** 换行，**Esc** 关掉；中文输入法选字时按的 Enter 不算。
 
 - `runNext(i)` → `nextStep`：没开始就 `start`；`next_step` 给出要跑的一步，先选中它（输出栏能看到运行动画），再 `drive`；跑完选中它，状态栏提示检查输出。
-- `runNextAll(w)`：这个 wave 的所有项各跑一步。同时跑的项数不超过 registry 里这个 wave 的 `parallel`；还有待确认步骤、已完成或要等前一波的项跳过。最后报告跑了几步、几句等确认。
+- `runNextAll(w)`：这个阶段的所有项各跑一步。同时跑的项数不超过 registry 里这个阶段的 `parallel`；还有待确认步骤、已完成或要等前一阶段的项跳过。最后报告跑了几步、几句等确认。
 
 ### 6.2 `drive(w, i, nid)`：一步从开始到完成
 
@@ -275,7 +275,7 @@ py('step') ─┬─ kind: rule  → Python run(**inputs) 立即算出 → _fini
 2. 存 `output` 和 `stored`（registry 的 `store` 字段）；
 3. 执行 dispatcher 规则：每条命中的规则都执行，`each` 展开成多个子步骤，子步骤的输入和 edge 由规则里的表达式算出；
 4. `_make` 建子步骤（pending）：深度超过 `max_depth`、步数超过 `max_nodes`、或和某个上层步骤 skill 与输入都一样的，不建，记在 `dropped`；
-5. 标记后面的 wave 里受影响的项为过时（stale）。
+5. 标记后面的阶段里受影响的项为过时（stale）。
 
 **`drive` 结束后**：`changed()` 让拼好的 .umr 和图的缓存失效，并安排一次自动暂存。
 
@@ -315,7 +315,7 @@ py('step') ─┬─ kind: rule  → Python run(**inputs) 立即算出 → _fini
 
 ### 文档级：modal、temporal、coref 三步（web 改过）
 
-document 这一波每句三个并列的步骤，互不依赖：registry 里这一波的 `start` 是一个列表 `[modal, temporal, coref]`（`registry.py` 允许一波有几个起点），每个起点自己是一棵树的第一步，编号 1、2、3（只有一个起点的波仍是 0）。1 是 `modal`（`kind: rule`，`modal/modal.py`，不调模型），2、3 是 `temporal`、`coref` 两个 agent 步骤；三步的输入一样（前五句和这一句的节点表），改其中一步不会碰另外两步。以前存下的进度（modal 0 下挂 temporal 0.0、coref 0.1）恢复时自动改成 1、2、3（`_side_by_side`）。`temporal`、`coref` 是本站自己写的 skill（`data/skillparse/web_skills/<lang>/temporal`、`coref`，同步时复制进 `web-procedures/<lang>/`，原来的 `document/` 不再用）：由原来 `document/skill.md` 的 temporal、coref 两节精简、按主题重排而来（中文 temporal 9.2 KB → 6.0 KB，coref 5.7 KB → 4.0 KB），规则内容保留；开头写明两条要求：**写全**（temporal：这一句的每个事件和时间表达都有且只有一个父节点；coref：这一句里每个提到过的东西都连到最近的前一次提及），**只管这一句**（target 一定是这一句的节点，source 是这一句、前面几句的节点或常量）。写 .umr 时三步的 relations 合在一起交给 output handler（`_worktree_out`）。
+document 这个阶段每句三个并列的步骤，互不依赖：registry 里这个阶段的 `start` 是一个列表 `[modal, temporal, coref]`（`registry.py` 允许一个阶段有几个起点），每个起点自己是一棵树的第一步，编号 1、2、3（只有一个起点的波仍是 0）。1 是 `modal`（`kind: rule`，`modal/modal.py`，不调模型），2、3 是 `temporal`、`coref` 两个 agent 步骤；三步的输入一样（前五句和这一句的节点表），改其中一步不会碰另外两步。以前存下的进度（modal 0 下挂 temporal 0.0、coref 0.1）恢复时自动改成 1、2、3（`_side_by_side`）。`temporal`、`coref` 是本站自己写的 skill（`data/skillparse/web_skills/<lang>/temporal`、`coref`，同步时复制进 `web-procedures/<lang>/`，原来的 `document/` 不再用）：由原来 `document/skill.md` 的 temporal、coref 两节精简、按主题重排而来（中文 temporal 9.2 KB → 6.0 KB，coref 5.7 KB → 4.0 KB），规则内容保留；开头写明两条要求：**写全**（temporal：这一句的每个事件和时间表达都有且只有一个父节点；coref：这一句里每个提到过的东西都连到最近的前一次提及），**只管这一句**（target 一定是这一句的节点，source 是这一句、前面几句的节点或常量）。写 .umr 时三步的 relations 合在一起交给 output handler（`_worktree_out`）。
 
 **modal 规则**（`modal/modal.py`）：照 UMR 标注工具（umr-tool.cs.brandeis.edu，jinzhao3611/umr-annotation-tool 的 `modal_converter.py`，依据 "UMR Simplified Modal Annotation to Modal Dependency Structure"）的转换规则，只是不读整句图，而读节点表里 predicate 那一行的 `modstr` 和 `roles`（`_roles`：quote、purpose、condition、modal-predicate，以及 ARG0 / actor / experiencer / causer）。E、M、S、C 是事件，E′ 等是它们的 modstr（没有就是 unspecified）：
 
@@ -335,27 +335,27 @@ document 这一波每句三个并列的步骤，互不依赖：registry 里这�
 
 ### 乌兹别克语流程（`web-uz`）
 
-乌兹别克语流程（`skills/uz`）以英文流程为底（registry、sent_type 和它的 jevlib，两波、modal 规则都一样），换上乌兹别克语的 skill.md（`data/skillparse/skills/uz/`：discourse、predicate、np_phrase、special_entity、temporal、coref，以英文版为底，加上中文版里不限于中文的规则，改成乌兹别克语的写法），jevlib 也改过：Jev 看到的语言是 Uzbek，加上乌兹别克语的虚词表（连词、后置词、语气词）和代词（各个格的形式）。
+乌兹别克语流程（`skills/uz`）以英文流程为底（registry、sent_type 和它的 jevlib，两个阶段、modal 规则都一样），换上乌兹别克语的 skill.md（`data/skillparse/skills/uz/`：discourse、predicate、np_phrase、special_entity、temporal、coref，以英文版为底，加上中文版里不限于中文的规则，改成乌兹别克语的写法），jevlib 也改过：Jev 看到的语言是 Uzbek，加上乌兹别克语的虚词表（连词、后置词、语气词）和代词（各个格的形式）。
 
 - **没有 PropBank**：照 UMR 指南 Part 3-2-1-1（Stage 0），动词概念用词干、不带义项号（`ochdi` → `och`），参与者用通用角色（`actor`、`undergoer`、`theme`、`recipient`、`experiencer` 等）；抽象概念（`identity-91`、`have-org-role-92`…）照旧用编号角色；`frame` 写 `{}`。
 - **没有金标**：`propbank_lookup` 对乌兹别克语回答 "There is no PropBank for this language"，`search_annotations` 回答 "There is no gold data for 'uz'"；`search_guidelines` 照常能用。
 - **文档的语言**：`.umr` 开头写 `# :: lang uz`（`doc_lang` 先看这一行，没有就是有汉字为中文、否则英文）。导入框多了「语言」一项（自动 / 中文 / English / O'zbekcha），选了乌兹别克语就写这一行；按行导入时把标点切成单独的词，词里的 `'`、`ʻ`、连字符保留（`O'zbekiston`、`2023-yil`）。
 - **样例文档**：`uzbek_sample`（5 句，`data/skillparse/web_docs/uzbek_sample.txt`）。
 
-### wave 0：一次生成整句（`generate`，web）
+### generate 阶段：一次生成整句（`generate`，web）
 
-每套流程（中文、英文、乌兹别克语）最前面多了一波 `generate`，每句一个 episode，按顺序（`parallel: 1`：每句要看前面五句生成的结果）。它是可选的：文档打开时停在这一波（wave 1）；不用它也可以，切到 sentence 这一波照原来一步步标。恢复暂存的进度时回到上次所在的那一波。
+每套流程（中文、英文、乌兹别克语）最前面多了一个阶段 `generate`，每句一个 episode，按顺序（`parallel: 1`：每句要看前面五句生成的结果）。它是可选的：文档打开时停在这个阶段（generate 阶段）；不用它也可以，切到 sentence 这个阶段照原来一步步标。恢复暂存的进度时回到上次所在的那一个阶段。
 
-**乌兹别克语先分词**：`web-uz` 的 generate 这一波第一步是规则 `tokenizer`（`skills/uz/tokenizer/tokenizer.py`，左栏可改），不只按空格切：标点、词首词尾的引号单独成 token，小数（3,5）不拆；oʻ、gʻ 和 tutuq belgisi（ʼ）留在词里（不管打的是 ' ʻ ʼ ‘ ’ ` 哪一个）；数字和词用连字符连着的拆成三个（2023-yil → 2023 | - | yil）；连字符连着的语气词单独成 token（kecha-yu → kecha | -yu；u、yu、chi、ku、mi、da、oq、yoq、gina…）；问号前写在词尾的 mi 拆开（kelasizmi? → kelasiz | mi | ?）；词与词用连字符连成的复合词（ota-ona）和词尾后缀不拆（token 是词，不是语素）。句子去掉空格后的每个字符都恰好在一个 token 里，bridge 会检查。确认后这些 token 就是这一句的 token（convert 检查对齐时也按它数，`_inputs` 给 convert 的是这一句当前的 token；`_set_tokens`：后面各步的 span 按它数，导出的 Words: 也是它；保存的进度恢复时重新给这一句），后面的波标成过期。`umr_generate` 从它拿带编号的 token（输入 `tokens`；这一波的 context 不再有 token_sent）。
+**乌兹别克语先分词**：`web-uz` 的 generate 这个阶段第一步是规则 `tokenizer`（`skills/uz/tokenizer/tokenizer.py`，左栏可改），不只按空格切：标点、词首词尾的引号单独成 token，小数（3,5）不拆；oʻ、gʻ 和 tutuq belgisi（ʼ）留在词里（不管打的是 ' ʻ ʼ ‘ ’ ` 哪一个）；数字和词用连字符连着的拆成三个（2023-yil → 2023 | - | yil）；连字符连着的语气词单独成 token（kecha-yu → kecha | -yu；u、yu、chi、ku、mi、da、oq、yoq、gina…）；问号前写在词尾的 mi 拆开（kelasizmi? → kelasiz | mi | ?）；词与词用连字符连成的复合词（ota-ona）和词尾后缀不拆（token 是词，不是语素）。句子去掉空格后的每个字符都恰好在一个 token 里，bridge 会检查。确认后这些 token 就是这一句的 token（convert 检查对齐时也按它数，`_inputs` 给 convert 的是这一句当前的 token；`_set_tokens`：后面各步的 span 按它数，导出的 Words: 也是它；保存的进度恢复时重新给这一句），后面的波标成过期。`umr_generate` 从它拿带编号的 token（输入 `tokens`；这个阶段的 context 不再有 token_sent）。
 
-1. **`umr_generate`**（agent，`skills/<lang>/umr_generate/skill.md`）：一次写出这一句的句级图（penman）、每个节点的对齐（`{变量: [首, 尾]}`，页面的 token 编号）和文档级标注（`(s<N>s0 / sentence :temporal … :modal … :coref …)`）。输入是句子、token、句号，以及前面所有已有图的句子现在的图和文档级标注（`before`，由 `_before` 给出，改过的也算；registry 里的窗口只管先后顺序）。变量以 `s<句号>` 开头，文档级标注用前几句图里的变量名指它们的节点。**模型单独设置**：角色 `generate`，默认 GPT-6.1 Sol（OpenRouter `openai/gpt-6.1-sol`），也可以换成 Opus 5.5；在 generate 这一波时，工具栏的「模型」就是这一波的模型。
-2. **`convert`**（规则，`skills/shared/convert/convert.py`）：用 penman 解析图（解析不了、一个变量两个概念、span 超出句子就算出错，让人带提示重跑 umr_generate），检查对齐和文档级标注，`problems` 里列出能载入但可疑的地方。确认它之后，网页（`RegistryEngine._apply_generated` → `umr_load.load_generated`）把它载入 sentence、document 两波：和载入 .umr 文件的同一套办法，每一步标「生成」（算已确认，`origin: generated`）；这一句在这两波原来的步骤会被替换。文档级标注里的变量换成 document 这一波的节点名，和它的节点表一样：一步的第一个节点是 `句号:步骤`（`2:0.1`），片段里的其他节点是 `句号:步骤/变量`。前面各句的变量从它们现在的图里查（`node_refs`：不管是生成的、载入的还是一步步标的）；查不到的变量原样留下，并在 convert 的结果里列出来。
+1. **`umr_generate`**（agent，`skills/<lang>/umr_generate/skill.md`）：一次写出这一句的句级图（penman）、每个节点的对齐（`{变量: [首, 尾]}`，页面的 token 编号）和文档级标注（`(s<N>s0 / sentence :temporal … :modal … :coref …)`）。输入是句子、token、句号，以及前面所有已有图的句子现在的图和文档级标注（`before`，由 `_before` 给出，改过的也算；registry 里的窗口只管先后顺序）。变量以 `s<句号>` 开头，文档级标注用前几句图里的变量名指它们的节点。**模型单独设置**：角色 `generate`，默认 GPT-6.1 Sol（OpenRouter `openai/gpt-6.1-sol`），也可以换成 Opus 5.5；在 generate 这个阶段时，工具栏的「模型」就是这个阶段的模型。
+2. **`convert`**（规则，`skills/shared/convert/convert.py`）：用 penman 解析图（解析不了、一个变量两个概念、span 超出句子就算出错，让人带提示重跑 umr_generate），检查对齐和文档级标注，`problems` 里列出能载入但可疑的地方。确认它之后，网页（`RegistryEngine._apply_generated` → `umr_load.load_generated`）把它载入 sentence、document 两个阶段：和载入 .umr 文件的同一套办法，每一步标「生成」（算已确认，`origin: generated`）；这一句在这两个阶段原来的步骤会被替换。文档级标注里的变量换成 document 这个阶段的节点名，和它的节点表一样：一步的第一个节点是 `句号:步骤`（`2:0.1`），片段里的其他节点是 `句号:步骤/变量`。前面各句的变量从它们现在的图里查（`node_refs`：不管是生成的、载入的还是一步步标的）；查不到的变量原样留下，并在 convert 的结果里列出来。
 
-**模拟的工具调用**：没有模型跑过的步骤（wave 0 生成的、从 `.umr` 载入的、右栏改图之后重新拆出来的，都经过 `umr_load` 的 `Loader`，都标了 `loaded`），凡是输出里有带义项号的概念，页面都替它调一次 `propbank_lookup`，在这一步的「工具调用」里显示，标「替这一步模拟的调用」（`_simulated_tools`）。这些调用不存下来：每次看这一步时按它现在的输出算（`node`），所以人改了输出，查的词也跟着变；重跑之后这一步是模型跑的，显示的就是模型自己的调用。
+**模拟的工具调用**：没有模型跑过的步骤（generate 阶段生成的、从 `.umr` 载入的、右栏改图之后重新拆出来的，都经过 `umr_load` 的 `Loader`，都标了 `loaded`），凡是输出里有带义项号的概念，页面都替它调一次 `propbank_lookup`，在这一步的「工具调用」里显示，标「替这一步模拟的调用」（`_simulated_tools`）。这些调用不存下来：每次看这一步时按它现在的输出算（`node`），所以人改了输出，查的词也跟着变；重跑之后这一步是模型跑的，显示的就是模型自己的调用。
 
-**生成整篇**：generate 这一波的运行栏有「▶▶ 生成整篇」（`generateAll`）：每一句依次生成、转换，跑完的步骤直接确认；遇到出错的步骤就停在那一句。
+**生成整篇**：generate 这个阶段的运行栏有「▶▶ 生成整篇」（`generateAll`）：每一句依次生成、转换，跑完的步骤直接确认；遇到出错的步骤就停在那一句。
 
-**右栏按 registry 的 `user_panel` 配置**：`registry.yaml` 顶层多了一段 `user_panel`（`registry.py` 允许这个键；流程本身不读它），不属于任何一波。每一项写法和 skills 一样（`path`、`kind`、`input`、`emit`），另外可以有 `title`（右栏这一栏的标题）、`role`（用哪个模型角色）、`review`（人审核后执行的 skill）、`modes`（反思的几种方式）。bridge 用 `registry.py` 自己的 `_build_skills` 检查并建好这些 skill（`_load_panel`）；左栏 skill 列表下面有一块「右栏（user_panel）」，三个 skill 的文件都能打开、修改、存新版本。现在有三项：
+**右栏按 registry 的 `user_panel` 配置**：`registry.yaml` 顶层多了一段 `user_panel`（`registry.py` 允许这个键；流程本身不读它），不属于任何一个阶段。每一项写法和 skills 一样（`path`、`kind`、`input`、`emit`），另外可以有 `title`（右栏这一栏的标题）、`role`（用哪个模型角色）、`review`（人审核后执行的 skill）、`modes`（反思的几种方式）。bridge 用 `registry.py` 自己的 `_build_skills` 检查并建好这些 skill（`_load_panel`）；左栏 skill 列表下面有一块「右栏（user_panel）」，三个 skill 的文件都能打开、修改、存新版本。现在有三项：
 
 - `local_change`（agent，`role: generate`）：「改这一句的图」。
 - `apply_change`（rule，`apply_change/apply_change.py`）：local_change 的 `review`，执行勾选的改动。
@@ -367,7 +367,7 @@ document 这一波每句三个并列的步骤，互不依赖：registry 里这�
 2. 开头不塞任何一步的 skill：模型有 `call_skill(skill)` 这个工具（和其他工具一样：模型发出调用，网页交给 bridge 执行，结果作为工具结果交回，模型看了再接着做，直到交回最终答案）（`local_change/tools/call_skill.py`，bridge 的 `skill_guide`），需要哪种节点的写法就查哪个 skill（agent 返回它的 skill.md、输入和输出字段；rule、jev 返回代码说明）；也有 propbank_lookup、search_annotations、search_guidelines。
 3. 模型交回 `changes`（按顺序的一组改动）和 `summary`。改动有六种：`add_node`（新变量名 n1…、概念、span、挂在哪个节点下、角色，可以用 `ARG0-of` 这样的反向角色）、`delete_node`、`rename_node`（改概念）、`add_relation`、`delete_relation`、`set_attribute`（aspect、modstr、polarity、refer-number、op1…，value 为 null 就删掉）。skill.md 要求新节点一次写到叶子（命名实体连 name 和 op、事件连 aspect 和 modstr），不留给后面的步骤。不再用代码去找该改哪一步，也不会一个变量调一次。
 4. 审核：bridge 先用 review skill 在当前图上试一遍（`preview_changes`，不改任何东西），中间栏的 UMR 文本页和图页换成预览：绿色是新增，红色划掉是删除（显示在原来的位置），橙色是修改（旧值划掉）；谓词的 `:modstr` 只在改了的地方显示。右栏列出每条改动和理由，可以勾选、取消，预览跟着变；用不上的改动（变量不存在、关系已经有了）会注明原因，因此挂不住的节点也会提示。
-5. 「执行勾选的 N 条」→ `apply_changes`：`apply_change` 把改动用到这一句的图上（penman，谓词的 modstr 写成 `:modstr`），新节点得到 `s<句号><概念首字母>[k]` 的变量名（不会用这句图里用过的名字），挂不住的节点去掉。然后 bridge 像载入 .umr 那样把新图拆回步骤（`umr_load.Loader`，一直拆到 stop 叶子，不用再去左边点新增）。拆的时候先把原来的图也按同样的方式拆一遍做比较：输出、输入、子步骤都没变的步骤，原样保留（它的提示词、回答、确认、工具调用；还没跑的步骤仍是没跑）；变了的步骤标成「右栏的改动执行后重新拆出来的」。文档级关系按变量跟着节点走到新的步骤编号，节点没了的关系一起去掉；document 这一波标成过期。
+5. 「执行勾选的 N 条」→ `apply_changes`：`apply_change` 把改动用到这一句的图上（penman，谓词的 modstr 写成 `:modstr`），新节点得到 `s<句号><概念首字母>[k]` 的变量名（不会用这句图里用过的名字），挂不住的节点去掉。然后 bridge 像载入 .umr 那样把新图拆回步骤（`umr_load.Loader`，一直拆到 stop 叶子，不用再去左边点新增）。拆的时候先把原来的图也按同样的方式拆一遍做比较：输出、输入、子步骤都没变的步骤，原样保留（它的提示词、回答、确认、工具调用；还没跑的步骤仍是没跑）；变了的步骤标成「右栏的改动执行后重新拆出来的」。文档级关系按变量跟着节点走到新的步骤编号，节点没了的关系一起去掉；document 这个阶段标成过期。
 
 **UMR 文本页**：每个变量都是链接，点它选中写它的那一步，仍留在 UMR 文本页（选中的那一步的变量会标出来）。
 
@@ -375,16 +375,16 @@ document 这一波每句三个并列的步骤，互不依赖：registry 里这�
 
 **工具调用页**：除了模型的调用和模拟的调用，下面可以自己选一个工具、填 JSON 参数调用（标「人工调用」，`tool(..., manual=True)`），结果和模型看到的一样渲染出来。
 
-## 7. 流程（registry）：两波
+## 7. 流程（registry）：sentence 和 document 两个阶段
 
 流程在 `skills/shared/registry.yaml`（中文、英文共用）和 `skills/uz/registry.yaml`，结构一样。
 
-| wave | for_each | 起点 | 读什么 |
+| 阶段 | for_each | 起点 | 读什么 |
 |---|---|---|---|
 | sentence | 每一句 | `sent_type`（输入整句） | 这一句的文本和 token |
-| document | 每一句 | 三步并列：1 `modal`（规则）、2 `temporal`、3 `coref` | 前 5 句和这一句，每句一张节点表（`sentences`，由 sentence 这一波的树生成，要都完成并确认） |
+| document | 每一句 | 三步并列：1 `modal`（规则）、2 `temporal`、3 `coref` | 前 5 句和这一句，每句一张节点表（`sentences`，由 sentence 这个阶段的树生成，要都完成并确认） |
 
-sentence 这一波里的流向（dispatcher）：
+sentence 这个阶段里的流向（dispatcher）：
 
 ```
 sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part → sent_type
@@ -414,14 +414,14 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 `render(auto_align)`（导出 .umr、「UMR 文本」标签、AI 栏都用它）：
 
-1. `_assembled()` 把每一句的步骤（sentence 这一波，原样）和这一句的文档级关系（document 这一波已完成的 modal、temporal、coref 三步的 `relations`）交给 `engine/umroutputhandler.py` 的 `assemble(doc, steps, relations)`，每句得到图、对齐、文档级标注和 `provenance`。
+1. `_assembled()` 把每一句的步骤（sentence 这个阶段，原样）和这一句的文档级关系（document 这个阶段已完成的 modal、temporal、coref 三步的 `relations`）交给 `engine/umroutputhandler.py` 的 `assemble(doc, steps, relations)`，每句得到图、对齐、文档级标注和 `provenance`。
 2. `assemble` 怎么拼一句：
    - 把每一步的图片段拼成整句的图，变量改名为 `s<句号><字母>`；占位由填它的那一步的中心节点顶上；
    - span 一样、概念也一样的两个节点是同一个（`same_nodes`）：后出现的并进先出现的，但不会并进自己的上层，后一个在图里是指向前一个的重入边。这里的节点指写概念的步骤：predicate、np_phrase、special_entity、sent_type 叶子；span 是这一步输入的 span；
    - `outside` 里的每一项用 `node` 指出它是这一句的哪个节点，那个节点的中心节点接到这一步上，也是重入边：predicate 的按 `role` 挂在事件上，其他 skill 的顶上片段里的那个变量；指的节点已经并进别的节点时，接到那个节点上；
    - predicate 的 polarity 写成属性，modal strength 移到文档级；
    - 写对齐（span → `a-b`），写文档级的 temporal / modal / coref（关系里的 `3:0.1`、`3:0.1/x` 换成变量）。
-3. **对齐什么时候定**：一句话整句到位时（`umr_load` 载入文件、wave 0 / 整篇生成、改图后重拆），`Output.settle_alignment(i)` 把「没有对齐、而概念就写在句子里」的节点当场对上，存在那一步的节点上（`found`，和 `span` 并列；`span` 仍是 `[0, 0]`，所以「同概念同位置算一个节点」的合并不受影响），并给这一句的 episode 记上 `aligned`。之后这一句不再猜：改图重拆时原来找到的放回去（`keep`），只有新加的节点再找一次（`only`），被明确改过对齐或清空的节点不放回。图里这类节点带 `auto` 和 `settled`。60 篇金标文档的导出和改之前逐字相同（1,569 处对齐现在存在步骤里）。
+3. **对齐什么时候定**：一句话整句到位时（`umr_load` 载入文件、generate 阶段 / 整篇生成、改图后重拆），`Output.settle_alignment(i)` 把「没有对齐、而概念就写在句子里」的节点当场对上，存在那一步的节点上（`found`，和 `span` 并列；`span` 仍是 `[0, 0]`，所以「同概念同位置算一个节点」的合并不受影响），并给这一句的 episode 记上 `aligned`。之后这一句不再猜：改图重拆时原来找到的放回去（`keep`），只有新加的节点再找一次（`only`），被明确改过对齐或清空的节点不放回。图里这类节点带 `auto` 和 `settled`。60 篇金标文档的导出和改之前逐字相同（1,569 处对齐现在存在步骤里）。
    **词有重复时找哪一处**（`umroutputhandler._fill_alignments`）：只出现一次的词先定；出现多次的，在还没被占用的几处里取离它图上相邻节点的词最近的一处，先比它自己的子节点（按图的写法），再比父节点；相邻节点里已经有位置的最多的那个变量先定。相邻节点都没有位置时取第一处没被占用的。英文金标（人工对齐）上把已有对齐抹掉重猜：重复词 84 处，原来「第一处没被占用的」对 64 处（76%），现在 73 处（87%）；只出现一次的词 94.7%，不变。中文金标不能用来评这一条：它的重复词 95%（1,602 处里 1,526 处）对在第一次出现的位置，包括两个节点对同一个字的情况，是当初自动对齐留下的。改规则后 60 篇金标文档的导出只有 23 行对齐不同，都是重复词。
    图里这类节点（`auto`）如果它的词在句子里有不止一处，带 `places`（`[[first, last], …]`，按概念找到的和按现在对着的字找到的合在一起），`sentence_flags` 列一条 `guessed`。专家模式点它弹出几处让人选（`edit.js` 的 `pickPlace`），选了就是 `set_span`：写成它自己的对齐，不再是猜的。
    一步一步标出来的句子没有「整句到位」的时刻，仍然是 `auto_align`（导出时默认开）在这一步做（`fill_alignments`）：对齐是 `0-0`、而概念在句子里出现的变量，补上那几个字的位置；抽象概念、名字、实体类型保持 `0-0`。补了哪些记在每句的 `added` 里。
@@ -436,7 +436,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 - 存的时候还在跑的步骤回到 pending；
 - registry 里已经没有的 skill（registry 可以改）的步骤去掉；
 - 暂存的格式有版本号（`SNAPSHOT`，页面的 `WORK_VERSION`）：版本不同的暂存不恢复，打开文档时直接丢掉；
-- 按 wave 顺序重算每项的上下文和第一步输入。
+- 按阶段顺序重算每项的上下文和第一步输入。
 
 **其他保存在浏览器里的东西**
 
@@ -469,7 +469,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 ### 10.1 计时（`js/components/timer.js`）
 
-工具栏右边「⏱」显示左边选中的这一句在当前这一波上花的时间。只在页面在前台时计时（`visibilityState` 是 visible，且 `document.hasFocus()`），每秒加到选中的 (wave, 句子) 上；电脑睡眠这类长间隔最多算 5 秒。按「⏱」打开菜单：每句一行，每一波一列，加合计，当前句标出来；可以清零这篇文档的计时。计时存在这个浏览器的 localStorage（`skillparse_time`：`{"<流程>|<文档>": {"<wave>": {"<句子序号>": 毫秒}}}`），每 10 秒和离开页面时写一次。
+工具栏右边「⏱」显示左边选中的这一句在当前这个阶段上花的时间。只在页面在前台时计时（`visibilityState` 是 visible，且 `document.hasFocus()`），每秒加到选中的 (阶段, 句子) 上；电脑睡眠这类长间隔最多算 5 秒。按「⏱」打开菜单：每句一行，每一个阶段一列，加合计，当前句标出来；可以清零这篇文档的计时。计时存在这个浏览器的 localStorage（`skillparse_time`：`{"<流程>|<文档>": {"<wave>": {"<句子序号>": 毫秒}}}`），每 10 秒和离开页面时写一次。
 
 ## 11. 检查
 
@@ -516,7 +516,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 ## 13. 设置和模型
 
-**工具栏的「模型」菜单**：选模型，从下一步起生效。在 wave 1 选的是整句生成（和右栏「改这一句的图」）用的模型，其他波选的是 agent 步骤（discourse、predicate、np_phrase、special_entity、temporal、coref）用的模型；sent_type 仍然问 Jev。菜单按厂家分组，各自从便宜到强：
+**工具栏的「模型」菜单**：选模型，从下一步起生效。在 generate 阶段选的是整句生成（和右栏「改这一句的图」）用的模型，其他阶段选的是 agent 步骤（discourse、predicate、np_phrase、special_entity、temporal、coref）用的模型；sent_type 仍然问 Jev。菜单按厂家分组，各自从便宜到强：
 
 | 选项 | 直连名 | OpenRouter |
 |---|---|---|
@@ -526,7 +526,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 | Fable 5.1 | Anthropic `claude-fable-5-1` | `anthropic/claude-fable-5.1` |
 | GPT-6 Luna | OpenAI `gpt-6-luna` | `openai/gpt-6-luna` |
 | GPT-6.1 Terra | OpenAI `gpt-6.1-terra` | `openai/gpt-6.1-terra` |
-| GPT-6.1 Sol（wave 1 默认） | OpenAI `gpt-6.1-sol` | `openai/gpt-6.1-sol` |
+| GPT-6.1 Sol（generate 阶段默认） | OpenAI `gpt-6.1-sol` | `openai/gpt-6.1-sol` |
 | GPT-6 Astra | OpenAI `gpt-6-astra` | `openai/gpt-6-astra` |
 
 - **走哪个服务是自动的**（`route`）：设置里只存选了哪个模型（`roles.<角色>.choice`）。调用时看填了哪些 key：模型自家的 key（Anthropic、OpenAI）在就直连，否则经 OpenRouter；都没有就报错，菜单里这个模型标「没有能用的 key」。直连出错（请求发不出去，比如网络拦了 api.openai.com；或 401/403/404）而又有 OpenRouter key 时，这次调用改经 OpenRouter 重来；发不出去的那个服务在这次打开页面里记为不通，后面的调用直接走 OpenRouter。以前存的设置（服务商 + 模型名）读的时候换成对应的模型。
@@ -541,7 +541,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 | 块 | 内容 |
 |---|---|
 | API key | OpenRouter、Anthropic、OpenAI、TypeSafe（Jev）各一个，只存在这个浏览器 |
-| 模型 | 不用选：列出 agent 步骤、wave 1、反思现在用的模型和走的服务（按上面正在填的 key 即时更新），以及所有模型现在能不能用 |
+| 模型 | 不用选：列出 agent 步骤、generate 阶段、反思现在用的模型和走的服务（按上面正在填的 key 即时更新），以及所有模型现在能不能用 |
 | Jev | TypeSafe 直连（`https://api.typesafe.ai/v1/systemone`，`jev-1.13`，TypeSafe key）或经 OpenRouter（`https://openrouter.ai/api/v1/systemone`，`typesafe/jev-1.13`，OpenRouter key），默认 OpenRouter |
 | 其他 | 同时运行的步数（默认 6） |
 
@@ -564,20 +564,20 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 **专家（`modes/expert/`）**
 
 1. 文档还没有任何图时，中间是一个按钮「▶ 生成整篇」，点了才开始 `generateDocument()`：整篇一次调用写完（不再分 3 句、10 句）；回答没写全（漏了句子，或某句载不进去）就从缺的那一句起接着问，连续两次一句都没多出来才停下，出错的原因另存一份在 `localStorage` 的 `skillparse_last_error`。每次调用跑 `user_panel` 的 `umr_generate_doc`（`panel_start(name, i, upto=…)`，输入是这几句的原文和 token、前面**所有**已有图的句子现在的图和文档级标注（`_before`：改过的也算，各放在一个代码块里，没有五句的限制）、以及这套流程 `umr_generate` 的说明 `sentence_skill`）。
-2. `distribute_generated(sentences, model)` 把回答按句分到 wave 0（载入时前面的句子按现状读，`_as_they_are`：前面某句还有没做完的一步，不妨碍后面的句子有文档级标注；手动加、改文档级关系和恢复暂存时也一样）：每句的 `umr_generate` 步骤直接取这一句的回答，`convert` 检查后照常载入 sentence、document 两波，都算已确认。分之前 `_to_later_sentence` 把涉及两句的文档级关系归到靠后的那一句。某句载不进去就停在那里（后面的句子要读它）。
+2. `distribute_generated(sentences, model)` 把回答按句分到 generate 阶段（载入时前面的句子按现状读，`_as_they_are`：前面某句还有没做完的一步，不妨碍后面的句子有文档级标注；手动加、改文档级关系和恢复暂存时也一样）：每句的 `umr_generate` 步骤直接取这一句的回答，`convert` 检查后照常载入 sentence、document 两个阶段，都算已确认。分之前 `_to_later_sentence` 把涉及两句的文档级关系归到靠后的那一句。某句载不进去就停在那里（后面的句子要读它）。
 3. 生成时 `S.generating` 记着进度（在写哪几句、完成了几句、这一次调用开始的时间、查了几次资料、每句大约几秒）；界面每秒更新进度条、已用时间和估计的剩余时间。每句几秒按模型记在 `localStorage`（`skillparse_generate_rate`），每次调用后用实际用时更新，第一次按 20 秒估。
 3. 中间栏只看一句：工具调用（`sentence_tools`，折叠着，结果点开才取 `tool_result`；下面是人自己查的表单：`tool_specs()` 列出流程里每个工具一次，`call_tool(name, args)` 不属于任何步骤、什么都不存，结果只留在页面的 `ui.asked` 里）、UMR 文本（句级图，后面是文件里原样的文档级标注 `graph(i).document`）、`graphPanel`（默认折叠；点节点 = 把它填进对话框）、按词显示的文档级关系、工具调用（`sentence_tools`，结果点开才取 `tool_result`）。
 4. 文档级关系：`graph(i).doc` 的每一条带两端的词（`a_text`、`b_text`）和 `origin`（哪一步的第几条）。有 `origin` 的可以改：`change_doc_relation(i, origin, relation)`（`relation` 为空 = 删）、`add_doc_relation(i, group, source, relation, target)`（两端是变量或常量，`doc_nodes(i)` 给出可选的节点和它们的词）；都是改那一步的输出（`set_output`）。由事件的 modstr 写出的那条没有 `origin`，在图里改。
 5. 右边的对话只有一个，总是 `global_change`（`scope: document`）：输入是每一句的原文、token、图和对齐，加上人正在看的句号（`index`）；skill.md 里写明评论只说这一句时只改这一句、说全文时各句都改。每条改动带 `sentence`，先 `preview_changes` 画在那一句上，点改动上的句号跳过去看。应用时按句调 `apply_changes(i, changes, name)`。输入里每句还带着它的文档级标注；改动除了改句子图的那几种，还有三种改文档级关系的（`add_doc_relation`、`delete_doc_relation`、`set_doc_relation`：`group`、`source`、`relation`、`target`，两端可以是任何句子的变量或常量），不经过 `apply_change` 规则，由桥接直接做（`_doc_change`），跨句的记到靠后的那一句。
 5. 图上直接改（`graph-view.js` 的 `onConcept`、`onEdge`）：点概念 = `rename_node`，点对着的字 = `set_span`（`3-4`，超出句子会被拒绝），点属性的值 = `set_attribute`（清空 = 删），点关系标签 = `delete_relation` + `add_relation`，也走 `apply_changes`，所以步骤重拆、文档级关系跟着走都和对话改图一样。
    UMR 文本里也一样（`modes/expert/edit.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。
-6. 「值得先看的地方」（`sentence_flags(i)`，列表里的数量是 `flag_counts()`）：整篇生成时模型在每句的 `doubts` 里写下最没把握的地方（`{var, note}`，存在那一句 wave 0 的 `umr_generate` 步骤上）；另外按规则查：PropBank 里没有的义项（`no-frame`）、框架里没有的编号角色（`role`）、没有 aspect 的事件、没有时间关系的事件、没对着任何字的节点、还没展开的占位，以及转换和载入时报的问题。都是按现在的图现算的，改好了就消失。
-6. 「重新生成这句」= 这一句 wave 0 的 `umr_generate` 步骤带提示重跑、`convert`、确认（`regenerateSentence`）。「确认，下一句」只是翻到下一句并记下看过（`skillparse_reviewed`）。
+6. 「值得先看的地方」（`sentence_flags(i)`，列表里的数量是 `flag_counts()`）：整篇生成时模型在每句的 `doubts` 里写下最没把握的地方（`{var, note}`，存在那一句 generate 阶段的 `umr_generate` 步骤上）；另外按规则查：PropBank 里没有的义项（`no-frame`）、框架里没有的编号角色（`role`）、没有 aspect 的事件、没有时间关系的事件、没对着任何字的节点、还没展开的占位，以及转换和载入时报的问题。都是按现在的图现算的，改好了就消失。
+6. 「重新生成这句」= 这一句 generate 阶段的 `umr_generate` 步骤带提示重跑、`convert`、确认（`regenerateSentence`）。「确认，下一句」只是翻到下一句并记下看过（`skillparse_reviewed`）。
 7. 全文视图（`document.js`，`ui.view === 'document'`）：上面是全文（`sentenceLine`：每句一行，token 各一个 span，`data-s` 是句号、`data-k` 是 token 号），下面是 `documentRelations(graphs)`（`components/relations.js`）：每一句 `graph(i).doc` 里 temporal 和 coref 两组的关系合在一起，改标签和删除同单句一样；新关系的两端可以是全文任何节点，`add_doc_relation` 的 `i` 取两端里靠后的那一句（它的文档步骤才能指前面句子的节点）。加关系的表单开着时，点文章里的词把那个词上的节点交给正在选的一端（`offer`）。再下面是每句的 `editableUmr`，折叠着，点开才生成。标词都走 `edit.js` 的 `light([{s, lo, hi}])`：关系行、UMR 里的概念和变量标文章里的词；文章里的词反过来标它参与的关系行。
 
 **学徒（`modes/apprentice/`）**
 
-只用 sentence、document 两波。两栏：左边是这一句的图（`graphPanel`，或 UMR 文本 `graph(i).penman`；点节点 = 选写它的那一步），右边上面是切分大纲（`outline()`：每一块一行，放在它分出来的那一块下面；一块在底下是两步，`sent_type` 判类型、对应的 skill 写图，这里合成一行），下面是选中的那一步。刚跑完、等着确认的那一步（`episode.awaiting[0]`）会自动选中，之后点哪一步就看哪一步；任何跑过的一步都能「我来改」、加提示重跑（做完的句子、载入的文件也一样）。那一步显示：这一块原文（`input.span` 标出来）、这一步在决定什么（每个 skill 一段讲解）、skill 的全文（点开才取）、回答（Penman）、Jev 被问了什么、查了什么、交给下一步什么；下面是这一句到这一步为止的图。主按钮和回车做同一件事：没开始 → `runNext()`；等确认 → `confirmAndNext()`；这一句做完 → 下一句；最后一句做完 → 进文档级。「我来改」是 `saveOutput`，Tab 是带提示 `runNode`。
+只用 sentence、document 两个阶段。两栏：左边是这一句的图（`graphPanel`，或 UMR 文本 `graph(i).penman`；点节点 = 选写它的那一步），右边上面是切分大纲（`outline()`：每一块一行，放在它分出来的那一块下面；一块在底下是两步，`sent_type` 判类型、对应的 skill 写图，这里合成一行），下面是选中的那一步。刚跑完、等着确认的那一步（`episode.awaiting[0]`）会自动选中，之后点哪一步就看哪一步；任何跑过的一步都能「我来改」、加提示重跑（做完的句子、载入的文件也一样）。那一步显示：这一块原文（`input.span` 标出来）、这一步在决定什么（每个 skill 一段讲解）、skill 的全文（点开才取）、回答（Penman）、Jev 被问了什么、查了什么、交给下一步什么；下面是这一句到这一步为止的图。主按钮和回车做同一件事：没开始 → `runNext()`；等确认 → `confirmAndNext()`；这一句做完 → 下一句；最后一句做完 → 进文档级。「我来改」是 `saveOutput`，Tab 是带提示 `runNode`。
 
 **一个概念对着几个 token**：节点的对齐本来就是一段（`[首, 尾]`）。`apply_change` 有两个改动专门管这件事：`set_span`（改一个节点对着的字）和 `merge_nodes`（`var` 并进 `into`：边和属性都归 `into`，对齐取两者的并集，可以同时给新概念）。乌兹别克语的轻动词结构（名词 + `qil-` / `et-` / `ber-` / `ol-` / `bo'l-`）在 `uz/predicate`、`uz/umr_generate` 里规定写成一个节点，概念是整个复合词的词干形式，用连字符连起来（`sovg'a-qil`、`qaror-qabul-qil`），对齐盖住全部的词。
 
@@ -588,7 +588,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 0. **审定人找标注**：填仓库，可选文件名关键词。`annotationGroups(repo, keyword)` 按被标注的**文件**分组，不管在哪个分支：打开的 pull request（本工具开的看正文里的标记；手工开的看它改了哪些 `.umr`；用它的目标分支命名，目标是默认分支时用提交者的名字），加上各分支（最多 40 个，不含默认分支、`annotate/`、`adjudicate/`）上和默认分支不一样的 `.umr`。界面按文件列出，每份一个勾；合并总是进默认分支。同一个人往不同分支提交时，各用各的头分支（`annotate/<login>/<目标分支>/<文件>`）。
 1. **标注者**（`components/github-ui.js`）：`openFromGitHub()` 列出仓库某分支上的 `.txt` / `.umr`（git trees），取下来 `importDocument()`，并记下它的来源（`docSource(id)`：`{owner, repo, base, path}`，存在 `skillparse_github_docs`）。`submitAnnotation(src, text)`：有写权限就在原仓库、否则先 fork，在分支 `annotate/<login>/<文件>` 上写 `umrPath(path)`（`a.txt` → `a.umr`），向 `base` 开 pull request；这个分支已有打开的 pull request 时只更新文件。pull request 正文里带一行 `<!-- skillparse-annotation path="…" -->`，审定人靠它找（手工开的 pull request 按它改动的文件找）。
 2. **比较**（`bridge/iaa.py`，`Session.iaa_open(annotations)`）：用 AnCast++（`vendor/ancast-0.1.1`，MIT，原样打包；它要 numpy，页面第一次比较前用 `loadPackages(['numpy'])` 让 Pyodide 取）。每两位标注者建一个 `DocumentMatch`（默认参数），每一句建 AnCast 的 `Sentence` 和 `MatchResolution`（锚定相似的概念、沿邻居传播来配对节点），和 `ancast -s doc` 走同样的步骤，所以数值一样：句级（带标签关系的 F，微平均）、modal、temporal、coref（后两项按闭包）和综合 F；每句另有它自己的 `lbd_fscore`。不用爬山的 Smatch。由它的节点配对（`match_list01`）得到**差别清单**（`Pair.differences`：只有一边有的节点、概念不同、属性不同、关系标签不同、对齐不同、只有一边有的关系、文档级关系只有一边有或标签不同）和「把 B 的变量改成 A 的名字」的文本（`Pair.renamed`，并排对照用）。文档级关系的两端按全文的配对换成同一套名字再比。
-3. **合并版本是一篇普通文档**（`<文件>.moderated`），开始时整篇是蓝本那一份：每一句 `iaa_take(i, name, chosen, keep)`，那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 wave 0，照常转换成两波的步骤。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量按配对换成那一句所取标注里的变量，对不上的不带过来。session 里 `taken[i] = {from, agreed, mark, edited}` 记着每句的蓝本，`base` 是默认蓝本。换一句的蓝本 = 再 `iaa_take` 一次并清掉这一句的决定（`work.js` 的 `take`，有决定时先问）；换全文的蓝本只动还没处理过的句子（`setBase`）。
+3. **合并版本是一篇普通文档**（`<文件>.moderated`），开始时整篇是蓝本那一份：每一句 `iaa_take(i, name, chosen, keep)`，那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 generate 阶段，照常转换成两个阶段的步骤。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量按配对换成那一句所取标注里的变量，对不上的不带过来。session 里 `taken[i] = {from, agreed, mark, edited}` 记着每句的蓝本，`base` 是默认蓝本。换一句的蓝本 = 再 `iaa_take` 一次并清掉这一句的决定（`work.js` 的 `take`，有决定时先问）；换全文的蓝本只动还没处理过的句子（`setBase`）。
    **对方的修改**（`iaa.py` 的 `changes`，`Session.iaa_changes(i, other)`）：不是拿两份原文比，而是拿**合并版本现在的这一句**（`_moderated`：`graph(i, auto_align=False)`，自动找到的对齐不算它自己的）和对方的这一句用 AnCast 配对（`pairing`，按句缓存在 `Comparison.kept`），把每处差别写成改蓝本的操作：`rename_node`、`set_attribute`、`set_span`、`delete_relation` / `add_relation`、`delete_node`、对方多出来的一组节点（`add_node` 一串，新节点先叫 `new-<对方的变量>`，再补属性和关系）、文档级的 `add / delete / set_doc_relation`（`(author :<强度> 事件)` 写成 `set_attribute modstr`）。做不了的（根不同、对方的节点在蓝本里没有对应、读不了的图）给 `why`，没有操作。所以接受一条就是 `apply_changes`，接受之后它自然不再是差别；手动改过的句子也按现在的样子比。把对方的全部修改都接受，合并版本这一句就和对方的一样（`test_bridge.py` 的 `Comparison`）。
    每处差别有 `key`（种类 + 蓝本的变量 + 两边各是什么）：「不接受」记 `closed[i][key] = 'refused'`，「用自己的话」应用后记 `'own'`。审定人自己的改动（用自己的话，或到专家模式手动改）新造成的差别也记成 `'own'`：`known[i]` 记着上次看这一句时有哪些 key 和这一句的文本，文本变了而又不是因为接受了对方的修改，新出现的 key 就是审定人自己定的（`iaa_keys`）。`iaa_pending(bases, closed)` 数每句还剩几处，全是 0 才能合并。
 4. **模型的看法**：`user_panel` 的 `compare_annotations`（`panel_start(name, i, pair=[a, b])`，输入里的 `annotations`、`differences` 来自 `iaa.CURRENT.prompt`），回答 `differences`（每处 `{about, a, b, prefer: A | B | either | neither, why}`）和 `summary`。只显示，不改任何东西。
@@ -610,6 +610,6 @@ GitHub Pages 允许浏览器把每个脚本缓存 10 分钟。网站刚更新时
 | `npm run test:browser -- boot-recover-test.js` | 浏览器手里还是旧脚本时（新旧混用，模块图连不上），页面自己把脚本重新取一遍再刷新，然后正常启动 |
 | `npm run test:browser -- modes-test.js` | 专家模式（自动整篇生成、关系归到靠后的句子、按词显示和修改文档级关系、改本句、改全文并跳转、重新生成、下一句）和学徒模式（一步一步、讲解、手改、提示重跑、换句、进文档级） |
 | `npm run test:browser -- github-test.js` | GitHub 流程（GitHub 是脚本里的替身）：填 token、打开仓库里的文件、提交成 pull request（有写权限直接开分支，没有就 fork；再提交是更新）；审定模式找到两份标注、用 AnCast++ 算一致性、一致的句子直接采用、有差别的并排显示并列出差别、模型讲差别；取某一份、换另一份、到专家模式手改；合并进主分支并关闭各自的 pull request；刷新后进度还在 |
-| `npm run test:browser -- skillparse-fullrun-test.js` | 导入、所有句子逐步跑完两波、导出、文本导入、载入已有标注（按词转按字、重跑载入的步骤、按字文件原样载入）、刷新后文档还在 |
+| `npm run test:browser -- skillparse-fullrun-test.js` | 导入、所有句子逐步跑完两个阶段、导出、文本导入、载入已有标注（按词转按字、重跑载入的步骤、按字文件原样载入）、刷新后文档还在 |
 
 浏览器测试里的模型都是 `docs/verification/_skillparse-mocks.js` 里的替身，不需要 key。Pyodide 仍要从 CDN 下载。

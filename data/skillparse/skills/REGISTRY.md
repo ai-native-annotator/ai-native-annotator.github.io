@@ -4,7 +4,7 @@
 
 - 有哪些 skill；
 - 每个 skill 跑完之后，下一步起哪些 skill；
-- 整篇文档分几波处理。
+- 整篇文档分几个阶段处理。
 
 页面的 Python（`data/skillparse/bridge/`，一步怎么跑在 `runner.py`）读这个文件，一步一步地跑：每一步由人点了才运行，
 跑完由人确认，之后才建它的子节点里的下一步。
@@ -18,29 +18,29 @@
 ## 1. 文件结构
 
 ```yaml
-waves:     # 分几波跑，每一波从哪个 skill 开始，初始输入从哪来
+waves:     # 分几个阶段跑，每个阶段从哪个 skill 开始，初始输入从哪来
 skills:    # 每个 skill 的目录、输入、产出、存什么
 dispatcher:   # 每个 skill 跑完之后起哪些新 skill
 ```
 
-这三个顶层键都必须有。另外可以有 `user_panel`：页面右栏的 skill（不属于任何一波），每一项写法和 `skills` 里的一项一样，
+这三个顶层键都必须有。另外可以有 `user_panel`：页面右栏的 skill（不属于任何阶段），每一项写法和 `skills` 里的一项一样，
 再加 `title`、`role`、`review`、`modes`；除此之外不允许出现其他顶层键。
 
 ### 术语
 
 | 词 | 意思 |
 |---|---|
-| wave | 一波处理。各波按顺序执行，上一波全部结束后才开始下一波。 |
-| episode | 一波里的一次独立运行，比如“处理第 3 句”。每个 episode 有自己的 queue 和自己的一棵树。 |
+| 阶段（stage；registry 里的键叫 `waves`） | 一个阶段的处理。各阶段按顺序执行，上一阶段全部结束后才开始下一阶段。 |
+| episode | 一个阶段里的一次独立运行，比如“处理第 3 句”。每个 episode 有自己的 queue 和自己的一棵树。 |
 | node | episode 里每 run 一次 skill，就生成一个节点。 |
 | queue | 等待运行的节点。queue 变空，这个 episode 就结束。 |
-| worktree | 一波里所有 episode 的树，同一波和后面的波都可以读取。 |
+| worktree | 一个阶段里所有 episode 的树，同一阶段和后面的阶段都可以读取。 |
 
 ---
 
-## 2. `waves`
+## 2. `waves`（阶段）
 
-`waves` 是一个列表，按顺序执行。
+`waves` 是阶段的列表，按顺序执行。
 
 ```yaml
 waves:
@@ -62,7 +62,7 @@ waves:
 
 | 键 | 必填 | 说明 |
 |---|---|---|
-| `name` | 是 | 这一波的名字。用 `worktree.<name>` 读它的结果，所以各波的名字不能重复。 |
+| `name` | 是 | 这个阶段的名字。用 `worktree.<name>` 读它的结果，所以各阶段的名字不能重复。 |
 | `start` | 是 | 每个 episode 的第一个 skill，必须在 `skills` 里有定义。 |
 | `parallel` | 否 | 同时运行的 episode 数量，默认 1，也就是串行。 |
 | `max_depth` | 否 | 树的最大深度。根节点的深度为 0，超过这个深度的节点不再创建。默认不限制。 |
@@ -78,7 +78,7 @@ for_each:
 ```
 
 - 列表里的每一项各起一个 episode，这一项在表达式里用 `<名字>` 来引用。
-- 可以写多个键值对，几个列表按位置配对：第 i 个 episode 拿到每个列表的第 i 项。这几个列表必须一样长，运行时检查，不一样长就报错。比如句子和上一波的树一起遍历：
+- 可以写多个键值对，几个列表按位置配对：第 i 个 episode 拿到每个列表的第 i 项。这几个列表必须一样长，运行时检查，不一样长就报错。比如句子和上一阶段的树一起遍历：
   ```yaml
   for_each:
     sentence: annotation.sents
@@ -137,7 +137,7 @@ skills:
 | 键 | 必填 | 说明 |
 |---|---|---|
 | `path` | 是 | skill 的目录，相对于 registry.yaml 所在的目录。 |
-| `input` | 否 | 每次调用这个 skill 时必须提供的变量，格式为 `变量名: 类型`。wave 的 context 会另外自动给，这里不用写。 |
+| `input` | 否 | 每次调用这个 skill 时必须提供的变量，格式为 `变量名: 类型`。阶段的 context 会另外自动给，这里不用写。 |
 | `emit` | 是 | 产出的字段，格式为 `字段名: 类型`。 |
 | `store` | 否 | `emit` 里哪些字段存进 worktree 的节点，默认 `[]`。 |
 | `kind` | 否 | `agent`（默认）：用 skill.md 调模型。`rule`：不调模型，执行目录里 `<skill 名>.py` 的 `run()`，见 3.1。`jev`：`<skill 名>.py` 的 `run()` 是生成器，每 `yield` 一批封闭问题（`{state, questions}`）交给 Jev 回答，拿到答案后继续，最后 `return` 产出。 |
@@ -239,7 +239,7 @@ when: {a.x: foo, b.y: {not: bar}}                  # 多个条件同时成立（
 
 在规则里，以下名字可以用于表达式：
 
-1. wave 的 context 变量；
+1. 阶段的 context 变量；
 2. 当前 skill 的 input 变量；
 3. 当前 skill 的产出 `<skill>_emit`；
 4. 本条规则的 `each` 起的名字。
@@ -266,7 +266,7 @@ when: {a.x: foo, b.y: {not: bar}}                  # 多个条件同时成立（
 | `sentence.text` | for_each 当前这一句的原文 |
 | `discourse_emit.parts` | discourse 产出的 parts 字段 |
 | `part.span` | `each` 里当前这一项的 span |
-| `worktree.sentence` | `sentence` 这一波所有 episode 的树，按句子顺序排列 |
+| `worktree.sentence` | `sentence` 这个阶段所有 episode 的树，按句子顺序排列 |
 
 ### 5.2 `window`：取当前项前后的若干项
 
@@ -286,16 +286,16 @@ when: {a.x: foo, b.y: {not: bar}}                  # 多个条件同时成立（
 - 超出列表两端的部分直接截掉，不会报错。比如第一句的 `[-5, 0]` 结果是 `[]`，第三句的 `[-5, 0]` 只有两项。
 - 结果按原列表的顺序排列，较早的项在前。
 - `pick` 对每一项取值，写法和点号路径的后半段一样（不带第一段的名字），比如 `pick: text`。不写 `pick` 就取整项。
-- 只能写在 `init_input` 的 `context` 或 `input` 里，而且这一波必须有 `for_each`，因为 `i` 就是 for_each 当前项的位置。一个 episode 里 `i` 不会变，所以一般写在 `context` 里。
-- `window` 的列表要和 for_each 的列表一一对应：不能比它长，而且要取的那几项必须已经存在，否则运行时报错。`annotation.sents`，以及以它做 for_each 的 wave 的 `worktree.<name>`，都满足这一点。本波自己的 worktree 还在填充中，长度会比 for_each 列表短，但只要前面的项已经跑完就没问题。
+- 只能写在 `init_input` 的 `context` 或 `input` 里，而且这个阶段必须有 `for_each`，因为 `i` 就是 for_each 当前项的位置。一个 episode 里 `i` 不会变，所以一般写在 `context` 里。
+- `window` 的列表要和 for_each 的列表一一对应：不能比它长，而且要取的那几项必须已经存在，否则运行时报错。`annotation.sents`，以及以它做 for_each 的阶段的 `worktree.<name>`，都满足这一点。本阶段自己的 worktree 还在填充中，长度会比 for_each 列表短，但只要前面的项已经跑完就没问题。
 
-例：句子这一波，让每个 skill 都看到前五句的原文和前五句的图：
+例：句子这个阶段，让每个 skill 都看到前五句的原文和前五句的图：
 
 ```yaml
 waves:
   - name: sentence
     start: sent_type
-    parallel: 1                       # 读本波的 worktree，必须串行，见下文
+    parallel: 1                       # 读本阶段的 worktree，必须串行，见下文
     init_input:
       for_each:
         sentence: annotation.sents
@@ -308,7 +308,7 @@ waves:
           range: [-5, 0]
           pick: text
         prev_trees:
-          window: worktree.sentence   # 本波自己的结果
+          window: worktree.sentence   # 本阶段自己的结果
           range: [-5, 0]
       input:
         span: sentence.span
@@ -316,14 +316,14 @@ waves:
 
 `skill.md` 里就可以直接写 `{prev_sents}`、`{prev_trees}`。它们是列表，会转成 JSON 再填进去。
 
-#### 读本波的 worktree
+#### 读本阶段的 worktree
 
-如果 `window` 读的是本波自己的 `worktree.<name>`，而且 `range` 只取当前项之前的项（`止 ≤ 0`），那么第 i 个 episode 要等前面的 episode 跑完才能开始。所以：
+如果 `window` 读的是本阶段自己的 `worktree.<name>`，而且 `range` 只取当前项之前的项（`止 ≤ 0`），那么第 i 个 episode 要等前面的 episode 跑完才能开始。所以：
 
 - 这种情况下 `parallel` 必须是 1，加载时会检查；
 - `range` 不能取当前项和它之后的项（`止 > 0`），因为那些还没跑完，加载时会检查。
 
-如果只读 `annotation.sents` 或者前面波的 worktree，就没有这个限制，可以并行。
+如果只读 `annotation.sents` 或者前面阶段的 worktree，就没有这个限制，可以并行。
 
 ---
 
@@ -397,8 +397,8 @@ nodes: [...]           # 这个 episode 的全部节点，按 id 排序
 
 ### 6.5 输出
 
-页面随时可以把当前的 worktree 写成 `.umr`（`engine/umroutputhandler.py`）：句子这一波的树拼成句级图
-（span 和概念都一样的节点合成一个，`outside` 里的参与者接到它指的节点上），document 这一波的关系写成
+页面随时可以把当前的 worktree 写成 `.umr`（`engine/umroutputhandler.py`）：句子这个阶段的树拼成句级图
+（span 和概念都一样的节点合成一个，`outside` 里的参与者接到它指的节点上），document 这个阶段的关系写成
 文档级标注。
 
 ---
@@ -411,16 +411,16 @@ nodes: [...]           # 这个 episode 的全部节点，按 id 排序
 - 类型写法合法，枚举只出现在 `emit` 里，枚举值都是字符串；
 - 每个 `start` 和 `run` 都在 `skills` 里；
 - 每个 skill 的 `path` 目录存在，而且目录里有 `skill.md`（`kind: rule` 的是 `<skill 名>.py`）；
-- `skill.md` 里出现的每个 `{占位符}`，都是 context 或 input 里的变量（对这个 skill 能到达的每一波分别检查）；
+- `skill.md` 里出现的每个 `{占位符}`，都是 context 或 input 里的变量（对这个 skill 能到达的每个阶段分别检查）；
 - `init_input.input` 和每条规则的 `input`，变量和目标 skill 的 `input` 完全一致；
 - 每处表达式的第一段只用该处允许的名字：`for_each` 只能用 `annotation`、`worktree`；`context` 和 `input` 能用这两个再加上 for_each 起的名字；规则里能用的见 4.3；
 - 引用 `<skill>_emit.<字段>` 时，字段在这个 skill 的 `emit` 里；
 - 每个 `store` 里的字段都在这个 skill 的 `emit` 里；
 - `when` 里写成 `<skill>_emit.<字段>` 的字段存在；如果这个字段是枚举，比较的值必须在枚举里；
-- `worktree.<name>` 引用的波，要么排在当前这一波前面，要么就是当前这一波。如果是当前这一波，必须用在 `window` 里，`range` 的 `止 ≤ 0`，而且 `parallel` 是 1；
-- `window` 只出现在有 `for_each` 的 wave 的 `init_input` 里，`range` 是两个整数且起 < 止；
+- `worktree.<name>` 引用的阶段，要么排在当前这个阶段前面，要么就是当前这个阶段。如果是当前这个阶段，必须用在 `window` 里，`range` 的 `止 ≤ 0`，而且 `parallel` 是 1；
+- `window` 只出现在有 `for_each` 的阶段的 `init_input` 里，`range` 是两个整数且起 < 止；
 - `parallel`、`max_depth`、`max_nodes` 都是正整数；
-- 名字不重名：wave 名之间、context 变量和 input 变量之间。
+- 名字不重名：阶段名之间、context 变量和 input 变量之间。
 
 ---
 
@@ -435,4 +435,4 @@ nodes: [...]           # 这个 episode 的全部节点，按 id 排序
 - **当前成分之外的参与者。** 写在这一步的 `outside` 里，每一项用 `node` 指出它是这一句已有节点表里的哪一个（表在这一步的输入里）；写 `.umr` 时接到那个节点上。
 - **文档级引用。** `"3:0.1"` 指第 3 句节点 0.1 的片段的根，`"3:0.1/r"` 指片段里变量为 `r` 的节点。
 
-流程的其余细节（三波、每一步的输入输出、载入已有标注、右栏）见 `docs/SKILLPARSE.md`。
+流程的其余细节（三个阶段、每一步的输入输出、载入已有标注、右栏）见 `docs/SKILLPARSE.md`。

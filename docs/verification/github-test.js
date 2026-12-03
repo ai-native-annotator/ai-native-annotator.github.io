@@ -386,8 +386,8 @@ function fakeGitHub() {
       && /\(s2x \/ 吃-01/.test(main) && /\(s1x \/ 玳-01/.test(main) && /\(s3x \/ 海-01/.test(main) && /:same-event/.test(main), `${merged} · ${mergePull?.branch}`);
   check('its description says what was compared, the agreement, and whose each sentence is',
     /alice: #1/.test(mergePull.body) && /bob: #2/.test(mergePull.body) && /AnCast\+\+ F/.test(mergePull.body) && /\| alice · bob \| \d+\.\d \| 100\.0 \|/.test(mergePull.body)
-      && /identical in all annotations: 2 sentences/.test(mergePull.body) && /base alice, changed by the moderator: sentence 2/.test(mergePull.body)
-      && /differences left as the base has them: 1/.test(mergePull.body) && /decided in the moderator's own words: 1/.test(mergePull.body), mergePull.body);
+      && /identical in all annotations: 2 sentences/.test(mergePull.body) && /base alice, changed by the adjudicator: sentence 2/.test(mergePull.body)
+      && /differences left as the base has them: 1/.test(mergePull.body) && /decided in the adjudicator's own words: 1/.test(mergePull.body), mergePull.body);
   check('the annotators\' pull requests are closed, each with a note that names the merge',
     hub.pulls[0].state === 'closed' && hub.pulls[1].state === 'closed' && !hub.pulls[0].merged
       && hub.comments.length === 2 && hub.comments.every((c) => /#3/.test(c.body)), JSON.stringify(hub.comments));

@@ -63,7 +63,7 @@ function reopen(i, key) {
 /** What the model that words a decision is told about the difference, before the moderator's own words. */
 const about = (it, other) => `Two annotators annotated this sentence differently in one place (${it.kind}${it.where ? `: ${it.where}` : ''}). `
   + `The graph as it is now has: ${it.base ?? 'nothing there'}. Annotator ${other} has: ${it.other ?? 'nothing there'}. `
-  + 'The moderator decides this one place as follows; change only what that takes, and nothing else of the sentence:';
+  + 'The adjudicator decides this one place as follows; change only what that takes, and nothing else of the sentence:';
 
 /** The moderator's own words about a difference go to the model, which proposes the change. */
 async function askOwn(i, it, other, text) {
