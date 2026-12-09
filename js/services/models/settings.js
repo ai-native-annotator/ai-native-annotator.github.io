@@ -9,6 +9,7 @@ export const ROLES = {
   haiku: 'The agent steps: every kind: agent skill (its skill.md prompt)',
   generate: 'Stage 1 (umr_generate): writes a whole sentence\'s UMR at once',
   reflect: 'Reflection (finds skill problems, proposes edits)',
+  adjudicate: 'Adjudication: decides, point by point, whose reading of several annotators the merged version takes',
 };
 
 /** The keys Settings asks for: the three model services, and TypeSafe's own (Jev). */
@@ -29,8 +30,8 @@ export const MODEL_CHOICES = [
   { id: 'astra', label: 'GPT-6 Astra', maker: 'openai', openai: 'gpt-6-astra', openrouter: 'openai/gpt-6-astra' },
 ];
 
-/** Each role's model when none was picked: Haiku for the agent steps, Sol for wave 1, Sonnet for reflection. */
-export const DEFAULT_CHOICE = { haiku: 'haiku', generate: 'sol', reflect: 'sonnet' };
+/** Each role's model when none was picked: Haiku for the agent steps, Sol for wave 1, Sonnet for reflection, the strongest for adjudication. */
+export const DEFAULT_CHOICE = { haiku: 'haiku', generate: 'sol', reflect: 'sonnet', adjudicate: 'fable' };
 
 // services a direct call could not reach in this visit (blocked network, refused browser request):
 // later calls go through OpenRouter instead
@@ -81,7 +82,7 @@ export const JEV_VIA = {
 
 const DEFAULTS = {
   // a role is the model picked for it (wave 1 writes a whole sentence's graph: a strong model)
-  roles: { haiku: { choice: 'haiku' }, generate: { choice: 'sol' }, reflect: { choice: 'sonnet' } },
+  roles: Object.fromEntries(Object.entries(DEFAULT_CHOICE).map(([role, choice]) => [role, { choice }])),
   // rsi-batch/run_tests.sh: JEV_URL=https://openrouter.ai/api/v1/systemone JEV_MODEL=typesafe/jev-1.13
   jev: { via: 'openrouter', batch: 40 },
   // each maker's models: 'auto' | 'direct' | 'openrouter' (route)

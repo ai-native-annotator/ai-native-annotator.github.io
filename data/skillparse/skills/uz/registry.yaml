@@ -322,20 +322,20 @@ user_panel:
     emit:
       sentences: list[dict]     # 每句 {index, graph, alignment, document}
 
-  compare_annotations:          # 审定模式：两位标注者对同一句的标注，模型逐处说明差别、哪一边符合规范；只给审定人参考，不改图
-    title: {zh: 比较两份标注, en: Compare two annotations}
+  adjudicate:                   # 审定模式：几位标注者对同一句的标注，模型逐个分歧点判断以谁的为准并说明理由；网页按决定改合并版本，人再改
+    title: {zh: 审定这一句, en: Adjudicate this sentence}
     kind: agent
-    path: compare_annotations
-    role: generate
+    path: adjudicate
+    role: adjudicate            # 判断谁对：用最强的那个模型（默认 Fable 5.1；审定模式下顶栏的模型菜单选的就是它）
     scope: document             # 不在手动模式的右栏里
     input:
       sentence: str
       tokens: str
-      annotations: str          # 两份标注（A、B）：句级图和文档级标注；B 的变量已按对应关系改成 A 的
-      differences: str          # 按三元组比出来的差别清单
+      annotations: str          # 合并版本现在的这一句，和每位标注者的这一句：句级图和文档级标注；标注者的变量已按对应关系改成合并版本的
+      points: str               # 分歧点清单，带编号：每处合并版本和每位标注者各是什么
       lang: str
     emit:
-      differences: list[dict]   # 每处 {about, a, b, prefer: A | B | either | neither, why}
+      decisions: list[dict]     # 每个分歧点 {point, take: 标注者的名字 | new | either | unsure, why, changes（只有 new 才有）}
       summary: str
 
   apply_change:                 # 规则（apply_change/apply_change.py）：把勾选的改动用到这一句的图上；网页再把新图拆回步骤（到 stop 为止）

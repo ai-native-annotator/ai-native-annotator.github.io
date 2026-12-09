@@ -114,17 +114,27 @@ module.exports = function mocks() {
       summary: `${numbers.length} 句的 aspect 都改成 activity。` };
   }
 
-  /** user_panel compare_annotations (moderate mode): one remark, on what the list of differences names first. */
-  function compared(input) {
-    calls.compared = [...(calls.compared || []), input];
-    const first = /\n1\. (\S+) — ([^:]*): A has (.*?); B has (.*)/.exec(input.split('### The differences found by comparing the triples')[1] || '');
-    return { differences: first ? [{ about: first[2], a: first[3], b: first[4], prefer: 'A', why: '测试：A 符合规范。' }] : [],
-      summary: first ? '两份标注有一处差别，建议从 A 开始。' : '两份标注一样。' };
+  /**
+   * user_panel adjudicate (Adjudicate mode): every point of the list decided. A concept goes to
+   * the annotator named last, a label of a document-level relation is fine either way, a role is
+   * written anew, and the model cannot tell about anything else.
+   */
+  function adjudicated(input) {
+    calls.adjudicated = [...(calls.adjudicated || []), input];
+    const list = (input.split('### The points')[1] || '').split('\n').map((l) => /^(\d+)\. (\S+) — (.*?): the draft has (.*?); (.*)$/.exec(l)).filter(Boolean);
+    const decisions = list.map((m) => {
+      const point = Number(m[1]);
+      const names = [...m[5].matchAll(/(?:^|; )(\S+) has /g)].map((x) => x[1]);
+      if (m[2] === 'concept') return { point, take: names[names.length - 1], why: '测试：按规范应取后者。' };
+      if (m[2] === 'document-label') return { point, take: 'either', why: '测试：两种都说得通。' };
+      return { point, take: 'unsure', why: '测试：拿不准。' };
+    });
+    return { decisions, summary: `测试：这一句有 ${list.length} 处分歧。` };
   }
 
   function emitFor(schema, input = '') {
     if (schema.properties?.sentences) return generatedDoc(input);
-    if (schema.properties?.differences) return compared(input);
+    if (schema.properties?.decisions) return adjudicated(input);
     if (input.includes("### The person's comment") && /### Sentence \d+[\s\S]*Alignment:/.test(input)) return globalChange(input);
     if (input.includes("### The person's comment")) return localChange(input);
     if (schema.properties?.document && schema.properties?.graph?.type === 'string') return generated(input);

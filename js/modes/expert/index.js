@@ -5,14 +5,14 @@
  *   left    the sentences, each with whether it has a graph and whether it has been looked at;
  *           above them, "Whole document"
  *   middle  one sentence: its tool calls and a person's own (closed: tools.js), its UMR text
- *           (graph, then document-level annotation as the file has them: edit.js), its drawing
+ *           (graph, then document-level annotation as the file has them: components/umr-edit.js), its drawing
  *           (closed), its document-level relations written with the words they are about (not
  *           variables), and "next sentence"; or the whole document: its text, and the relations
  *           that reach across sentences (document.js)
  *   right   a chat: say what is wrong, with this sentence or all over the document (user_panel
  *           global_change is given the whole document and which sentence is on screen); each
  *           change proposed says its sentence, is shown in color on that sentence, picked, and
- *           applied
+ *           applied (components/change-chat.js: the Adjudicate mode has the same one)
  *
  * Nothing here is about steps: they are made and kept underneath (wave 0 loads each sentence
  * into the sentence and document waves), and the manual mode shows them. Keys: Enter applies the
@@ -22,19 +22,19 @@
 import { h, clear, toast } from '../../infra/dom.js';
 import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem, sentenceGraph } from '../../state/session.js';
 import { generateDocument, regenerateSentence } from '../../state/generate.js';
-import { runPanel, applyPanel, panelKey } from '../../state/panel.js';
+import { panelKey } from '../../state/panel.js';
 import { stop } from '../../state/runner.js';
 import { py } from '../../infra/py.js';
 import { graphPanel } from '../../components/graph-panel.js';
-import { changeLine } from '../../components/change-line.js';
 import { relationsBlock } from '../../components/relations.js';
 import { currentChoice, route } from '../../services/models/index.js';
 import { openSettings, exportAs } from '../../components/dialogs.js';
 import { KEYS, readJson, writeJson } from '../../infra/local.js';
 import { t, getLang } from '../../i18n/index.js';
 import { freeKey } from '../../state/modes.js';
-import { ui, CHANGE, docKey, total, hasGraph, remember } from './state.js';
-import { sentenceLine, light, spanOf, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox } from './edit.js';
+import { createChat, markedLines } from '../../components/change-chat.js';
+import { sentenceLine, light, spanOf, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox } from '../../components/umr-edit.js';
+import { ui, docKey, total, hasGraph, remember } from './state.js';
 import { toolsBlock } from './tools.js';
 import { drawDocument } from './document.js';
 import './strings.js';
@@ -58,11 +58,14 @@ async function go(i) {
   else if (back) render();
 }
 
+/** The chat on the right (components/change-chat.js): what is said changes the graphs. */
+const chat = createChat({ total, go });
+
 /** The whole document in the middle, or back to the sentence it was left at. */
 function showDocument(on) {
   ui.view = on ? 'document' : 'sentence';
   if (S.preview) S.preview = null;
-  ui.previewed = '';
+  chat.state.previewed = '';
   render();
 }
 
@@ -86,174 +89,16 @@ async function regenerate(hint) {
   if (error) toast(error, 8000);
 }
 
-// ------------------------------------------------------------------ the chat: proposals
-
-/** The sentence (0-based) a change of a whole-document proposal is about. */
-function sentenceOf(c) {
-  const said = Number(c.sentence);
-  if (Number.isInteger(said) && said >= 1) return said - 1;
-  const m = /"s(\d+)[A-Za-z]/.exec(JSON.stringify(c));
-  return m ? Number(m[1]) - 1 : -1;
-}
-
-/** The sentence a change is about: the one it says, else the one that was on screen when it was asked for. */
-const whereOf = (p, k) => { const at = sentenceOf(p.changes[k]); return at >= 0 && at < total() ? at : p.item; };
-const pickedAt = (p, i) => p.changes.map((_, k) => k).filter((k) => p.picked[k] && whereOf(p, k) === i);
-
-/** The picked changes of the shown sentence, tried on its graph and drawn in color (nothing is changed). */
-async function preview() {
-  const p = ui.proposal;
-  const i = S.item;
-  const idx = p ? pickedAt(p, i) : [];
-  const made = `${docKey()}|${i}|${S.graphStamp}|${p ? p.id : ''}|${idx.join(',')}`;
-  if (made === ui.previewed) return;
-  ui.previewed = made;
-  if (!idx.length) {
-    if (S.preview?.key === panelKey(i)) { S.preview = null; render(); }
-    return;
-  }
-  try {
-    const pv = await py('preview_changes', { i, name: p.name, changes: idx.map((k) => p.changes[k]) });
-    if (ui.previewed !== made) return;
-    pv.applied.forEach((a, n) => p.results.set(idx[n], a));
-    S.preview = { key: panelKey(i), lines: pv.lines, graph: pv.graph, docLines: pv.doc_lines || null, n: idx.length, stamp: Date.now() };
-  } catch (err) {
-    idx.forEach((k) => p.results.set(k, { ok: false, why: err.message }));
-    if (S.preview?.key === panelKey(i)) S.preview = null;
-  }
-  render();
-}
-
-async function send(text) {
-  const item = S.item;
-  if (ui.proposal) discard();
-  ui.log.push({ who: 'me', text, item });
-  ui.thinking = true;
-  render();
-  try {
-    const r = await runPanel(CHANGE, item, text);
-    const changes = Array.isArray(r?.output?.changes) ? r.output.changes : [];
-    const p = { id: Date.now(), name: CHANGE, item, summary: r?.output?.summary || '', changes,
-      picked: changes.map(() => true), results: new Map(), tools: r?.tool_calls || [] };
-    ui.log.push({ who: 'ai', proposal: p });
-    ui.proposal = changes.length ? p : null;
-  } catch (err) {
-    ui.log.push({ who: 'note', text: `${t('error')}: ${err.message}` });
-  }
-  ui.thinking = false;
-  render();
-}
-
-function discard() {
-  if (!ui.proposal) return;
-  ui.proposal.closed = t('fxDiscarded');
-  ui.proposal = null;
-  if (S.preview) S.preview = null;
-  render();
-}
-
-async function apply() {
-  const p = ui.proposal;
-  if (!p || S.running) return;
-  const where = [...new Set(p.changes.map((_, k) => (p.picked[k] ? whereOf(p, k) : -1)).filter((i) => i >= 0))].sort((a, b) => a - b);
-  let ok = 0;
-  let n = 0;
-  const problems = [];
-  ui.proposal = null;
-  for (const i of where) {
-    const idx = pickedAt(p, i);
-    n += idx.length;
-    try {
-      const r = await applyPanel(p.name, i, idx.map((k) => p.changes[k]));
-      r.applied.forEach((a, m) => p.results.set(idx[m], a));
-      ok += r.applied.filter((a) => a.ok).length;
-      problems.push(...r.problems);
-    } catch (err) {
-      idx.forEach((k) => p.results.set(k, { ok: false, why: err.message }));
-      problems.push(err.message);
-    }
-  }
-  p.closed = `${t('fxApplied', { ok, n })}${problems.length ? ` ${problems.slice(0, 3).join(t('listSep'))}` : ''}`;
-  S.preview = null;
-  render();
-}
-
-function proposalView(p) {
-  const live = p === ui.proposal;
-  const n = p.picked.filter(Boolean).length;
-  const sentences = new Set(p.changes.map((_, k) => (p.picked[k] ? whereOf(p, k) : -1)).filter((i) => i >= 0)).size;
-  return h('div', { class: 'fx-proposal' },
-    h('div', { text: p.summary || (p.changes.length ? '' : t('fxNoChanges')) }),
-    p.changes.length ? h('div', { class: 'change-list' }, p.changes.map((c, k) => {
-      const at = whereOf(p, k);
-      const res = p.results.get(k);
-      const box = h('input', { type: 'checkbox', checked: p.picked[k], disabled: !live });
-      box.addEventListener('change', () => { p.picked[k] = box.checked; ui.previewed = ''; render(); });
-      // a change of a whole-document proposal is looked at in its own sentence
-      const jump = at >= 0
-        ? h('button', { class: `btn sm link fx-jump${at === S.item ? ' here' : ''}`, title: t('fxJump', { n: at + 1 }), text: t('fxOtherSent', { n: at + 1 }), onclick: () => go(at) }) : null;
-      return h('div', { class: `change-item${res && !res.ok ? ' failed' : ''}${at === S.item ? ' here' : ''}` },
-        h('label', {}, box, jump, h('span', { class: 'change-op', text: changeLine(c) })),
-        c.reason ? h('div', { class: 'note', text: c.reason }) : null,
-        res && !res.ok ? h('div', { class: 'err', text: t('fxCannot', { why: res.why }) }) : null);
-    })) : null,
-    p.tools.length ? h('details', {}, h('summary', { class: 'note', text: t('fxTools', { n: p.tools.length }) }),
-      p.tools.map((c) => h('div', { class: 'note mono', text: `${c.tool}(${JSON.stringify(c.args)})` }))) : null,
-    live ? h('div', { class: 'row' },
-      h('button', { class: 'btn primary fx-apply', disabled: !n || S.running > 0,
-        text: sentences > 1 ? t('fxApplyDoc', { n, k: sentences }) : t('fxApply', { n }), onclick: apply }, h('kbd', { text: 'Enter' })),
-      h('button', { class: 'btn fx-discard', text: t('fxDiscard'), onclick: discard })) : null,
-    p.closed ? h('div', { class: 'note fx-closed', text: p.closed }) : null);
-}
-
-function drawChat(el) {
-  const log = el.querySelector('.fx-log');
-  const tag = (e) => t('fxAsked', { n: e.item + 1 });
-  clear(log, ui.log.map((e) => (e.who === 'me' ? h('div', { class: 'fx-turn me' }, h('span', { class: 'fx-tag', text: tag(e) }), h('div', { text: e.text }))
-    : e.who === 'ai' ? h('div', { class: 'fx-turn ai' }, proposalView(e.proposal))
-      : h('div', { class: 'fx-turn note err', text: e.text }))),
-  ui.thinking ? h('div', { class: 'loading' }, h('span', { class: 'spinner' }), t('fxThinking')) : null);
-  log.scrollTop = log.scrollHeight;
-  const area = el.querySelector('textarea');
-  area.placeholder = t('fxSay');
-  area.disabled = ui.thinking;
-}
-
-function chatSkeleton() {
-  const area = h('textarea', { rows: 3, class: 'fx-say' });
-  area.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter' || e.shiftKey) return;
-    e.preventDefault();
-    const text = area.value.trim();
-    if (!text || ui.thinking || S.running > 0) return;
-    area.value = '';
-    send(text);
-  });
-  return h('aside', { class: 'fx-chat' },
-    h('div', { class: 'fx-chat-head' }, h('strong', { text: t('fxChat') }), h('span', { class: 'note', text: t('fxChatHelp') })),
-    h('div', { class: 'fx-log' }), area);
-}
-
 // ------------------------------------------------------------------ the sentence
-
-/** Clicking a node of the graph names it in the chat box. */
-function nameInChat(g, v) {
-  const n = g.nodes.find((x) => x.var === v);
-  const area = document.querySelector('#focus .fx-say');
-  if (!n || !area) return;
-  area.value += `${area.value && !/\s$/.test(area.value) ? ' ' : ''}${v}（${n.words || n.concept}）`;
-  area.focus();
-}
 
 function sentenceView(g, i) {
   const pv = S.preview?.key === panelKey(i) ? S.preview : null;
   const shown = pv ? pv.graph : g;
   // the sentence's UMR as the file has it: its graph (with a proposal's changes in color), then its
   // document-level annotation as written, variables and all (the same relations are below, in words)
-  const marked = (list) => list.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
-  const lines = pv ? marked(pv.lines) : editableUmr(g);
+  const lines = pv ? markedLines(pv.lines) : editableUmr(g);
   // a proposal's changes of the document-level relations are in color too
-  const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', marked(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
+  const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', markedLines(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
   const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}` }, lines, docText);
   // what is open stays open from sentence to sentence (the drawing starts closed)
   const fold = (name, summary, body) => remember(h('details', { class: `fx-${name}` }, h('summary', { text: summary }), body), name);
@@ -264,7 +109,7 @@ function sentenceView(g, i) {
     toolsBlock(i),
     fold('umr', t('fxUmr'), [pv ? null : h('div', { class: 'note fx-umr-help', text: t('fxUmrHelp') }), text]),
     // a concept, an attribute or a relation's label is changed where it is drawn (not while a proposal is shown on it)
-    fold('graph', t('fxGraph'), graphPanel(shown, { onPick: (v) => nameInChat(g, v), docRelations: false, help: t('fxGraphHelp'),
+    fold('graph', t('fxGraph'), graphPanel(shown, { onPick: (v) => chat.name(g, v), docRelations: false, help: t('fxGraphHelp'),
       ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, v, ev), onSpan: (v, ev) => editSpan(g, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
     h('h3', { class: 'fx-h', text: t('fxDoc') }),
     // pointing at a relation marks the words of its ends that are in this sentence
@@ -346,7 +191,7 @@ function flagsBlock(flags, g) {
       h('span', { class: 'fx-flag-kind', text: t(`fxFlag.${f.kind}`) }),
       // words nobody chose, of a word the sentence has more than once: a person says which place
       f.var ? h('button', { class: 'btn sm link', title: f.var, text: `「${f.text}」`,
-        onclick: (ev) => (f.kind === 'guessed' ? pickPlace(g, f.var, ev) : nameInChat(g, f.var)) }) : null,
+        onclick: (ev) => (f.kind === 'guessed' ? pickPlace(g, f.var, ev) : chat.name(g, f.var)) }) : null,
       f.kind === 'guessed' ? h('span', { class: 'fx-flag-note', text: t('fxGuessedAt', { places: f.note }) })
         : f.note ? h('span', { class: 'fx-flag-note', text: f.note }) : null))));
 }
@@ -417,23 +262,26 @@ function draw() {
     if (!ui.switching) { ui.switching = true; selectWave(SENTENCE_WAVE).finally(() => { ui.switching = false; }); }
     return;
   }
-  if (ui.doc !== docKey()) Object.assign(ui, { doc: docKey(), view: 'sentence', log: [], proposal: null, graph: null, whole: null, tools: null, asked: [], previewed: '', drawn: '' });
+  if (ui.doc !== docKey()) {
+    Object.assign(ui, { doc: docKey(), view: 'sentence', graph: null, whole: null, tools: null, asked: [], drawn: '' });
+    chat.reset();
+  }
   if (el.dataset.view !== 'expert') {
     el.dataset.view = 'expert';
-    clear(el, h('nav', { class: 'fx-list' }), h('div', { class: 'fx-main' }), chatSkeleton());
+    clear(el, h('nav', { class: 'fx-list' }), h('div', { class: 'fx-main' }), chat.skeleton());
     // the graph's own buttons (fit to width) draw the middle again
     el.querySelector('.fx-main').addEventListener('click', (e) => { if (e.target.closest('.graph-tools')) ui.drawn = ''; }, true);
     ui.drawn = '';
   }
   drawList(el.querySelector('.fx-list'));
-  drawChat(el.querySelector('.fx-chat'));
+  chat.draw(el.querySelector('.fx-chat'));
   // the middle is drawn again only when what it shows changed: an open list or a typed hint stays
   const sig = JSON.stringify([docKey(), ui.view, S.item, S.graphStamp, S.preview?.stamp, S.running > 0, S.generating, hasGraph(S.item), getLang()]);
   if (sig !== ui.drawn || !el.querySelector('.fx-main').childNodes.length) {
     ui.drawn = sig;
     drawMain(el.querySelector('.fx-main'));
   }
-  if (ui.view === 'sentence' && hasGraph(S.item)) preview();
+  if (ui.view === 'sentence' && hasGraph(S.item)) chat.preview();
 }
 
 onRender(draw, { mode: 'expert' });
@@ -442,6 +290,6 @@ document.addEventListener('keydown', (e) => {
   if (S.mode !== 'expert' || e.key !== 'Enter' || !freeKey(e) || S.running > 0) return;
   e.preventDefault();
   if (e.shiftKey) { if (ui.view === 'sentence') go(S.item - 1); }
-  else if (ui.proposal?.picked.some(Boolean)) apply();
+  else if (chat.state.proposal?.picked.some(Boolean)) chat.apply();
   else if (ui.view === 'sentence' && hasGraph(S.item)) next();
 });

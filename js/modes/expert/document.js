@@ -16,7 +16,7 @@ import { S, sentenceGraph } from '../../state/session.js';
 import { documentRelations, ACROSS } from '../../components/relations.js';
 import { t } from '../../i18n/index.js';
 import { ui, docKey, total, hasGraph, remember } from './state.js';
-import { sentenceLine, light, spanOf, editableUmr, closeBox } from './edit.js';
+import { sentenceLine, light, spanOf, editableUmr, closeBox } from '../../components/umr-edit.js';
 
 /** Every sentence's graph (null where there is none yet), kept until the results change. */
 async function graphsOf(key) {

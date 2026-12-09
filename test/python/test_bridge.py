@@ -504,21 +504,32 @@ def another_annotation():
     return o
 
 
-def moderating(name, other=None):
-    """The sample being moderated: it is the base (ann), compared with another annotation (ben)."""
-    other = other or another_annotation()
+def moderating(name, *others):
+    """The sample being adjudicated: the draft starts as ann's (the base), compared with the other
+    annotations given (ben: another_annotation(), when none is)."""
+    others = others or (another_annotation(),)
     call("import_doc", name=name, text=GOLD, fmt="umr", lang="en")
     call("open", skillset="web-en", doc=name)
-    summary = call("iaa_open", annotations=[{"name": "ann", "text": GOLD}, {"name": "ben", "text": other}])
+    summary = call("iaa_open", annotations=[{"name": "ann", "text": GOLD}] + [{"name": n, "text": t} for n, t in zip(("ben", "cat", "dan"), others)])
     for i in range(summary["count"]):
         res = call("iaa_take", i=i, name="ann", chosen={k: "ann" for k in range(i)})
         assert res["errors"] == [], res
     return summary
 
 
+def points(i):
+    return call("iaa_points", i=i)["points"]
+
+
+def told(p):
+    """A point as a test reads it: its kind, what the draft has, what each annotator has."""
+    return (p["kind"], p["current"]["text"]) + tuple(r and r["text"] for r in p["readings"].values())
+
+
 class Comparison(unittest.TestCase):
     """Several annotators' annotations compared (AnCast++ needs numpy: the page loads it into
-    Pyodide when it is first needed), and one made the base that the others' differences change."""
+    Pyodide when it is first needed) and adjudicated: the draft starts as one annotator's, and every
+    place where the annotators do not all have what it has is a point."""
 
     def test_two_annotations_are_compared_and_one_is_taken(self):
         other = GOLD.replace("(s2t / thing)", "(s2t / event)")
@@ -533,50 +544,84 @@ class Comparison(unittest.TestCase):
         self.assertEqual((res["made"], res["errors"]), ([2], []))
         self.assertEqual(concepts(1)["s2t"], "event")
 
-    def test_what_the_other_has_differently_is_listed_as_changes_of_the_base(self):
+    def test_where_the_annotators_differ_is_a_point_with_what_each_has(self):
         moderating("mod_list")
-        items = call("iaa_changes", i=0, other="ben")["items"]
-        told = {(it["kind"], it["base"], it["other"]) for it in items}
-        self.assertLessEqual({("concept", "die-01", "dead-01"), ("attribute", ":aspect state", ":aspect activity"),
-                              ("role", ":ARG3", ":ARG2"), ("document-label", ":overlap", ":before"),
-                              ("document-label", ":partial-affirmative", ":full-affirmative"), ("document", None, ":overlap")}, told)
-        # each in the words a change of a graph is asked for, with the base's own names for the nodes
-        by = {(it["kind"], it["base"], it["other"]): it["changes"] for it in items}
-        self.assertEqual(by[("concept", "die-01", "dead-01")], [{"op": "rename_node", "var": "s1d", "concept": "dead-01"}])
-        self.assertEqual(by[("role", ":ARG3", ":ARG2")], [{"op": "delete_relation", "source": "s1l", "role": "ARG3", "target": "s1a"},
-                                                          {"op": "add_relation", "source": "s1l", "role": "ARG2", "target": "s1a"}])
+        ps = points(0)
+        self.assertLessEqual({("concept", "die-01", "die-01", "dead-01"), ("attribute", ":aspect state", ":aspect state", ":aspect activity"),
+                              ("role", ":ARG3", ":ARG3", ":ARG2"), ("document-label", ":overlap", ":overlap", ":before"),
+                              ("document-label", ":partial-affirmative", ":partial-affirmative", ":full-affirmative"),
+                              ("document", None, None, ":overlap")}, {told(p) for p in ps})
+        # the changes that give the draft an annotator's reading, in the words a change of a graph is
+        # asked for, with the draft's own names for the nodes; none for the reading it has
+        by = {told(p)[:2]: p for p in ps}
+        concept = by[("concept", "die-01")]
+        self.assertEqual(concept["take"], {"ben": [{"op": "rename_node", "var": "s1d", "concept": "dead-01"}]})
+        self.assertEqual(by[("role", ":ARG3")]["take"]["ben"], [{"op": "delete_relation", "source": "s1l", "role": "ARG3", "target": "s1a"},
+                                                               {"op": "add_relation", "source": "s1l", "role": "ARG2", "target": "s1a"}])
         # the author's view of an event is its modal strength, and changed there
-        self.assertEqual(by[("document-label", ":partial-affirmative", ":full-affirmative")],
+        self.assertEqual(by[("document-label", ":partial-affirmative")]["take"]["ben"],
                          [{"op": "set_attribute", "var": "s1m", "attribute": "modstr", "value": "full-affirmative"}])
-        # the other's own text is read beside the base: its nodes under the base's names
-        self.assertIn("(s1d / dead-01", call("iaa_changes", i=0, other="ben")["text"]["graph"])
+        # a point is named from the annotators' own files, and says where it is written in each text
+        self.assertEqual(concept["id"], "concept|ann:s1d")
+        self.assertEqual(concept["marks"], {"": [{"t": "node", "var": "s1d"}], "ann": [{"t": "node", "var": "s1d"}], "ben": [{"t": "node", "var": "s1d"}]})
+        # each annotator's own text is read beside the draft: its nodes under the draft's names
+        self.assertIn("(s1d / dead-01", call("iaa_points", i=0)["texts"]["ben"]["graph"])
 
-    def test_every_change_taken_leaves_the_base_as_the_other_has_it(self):
+    def test_every_reading_of_one_annotator_taken_leaves_the_draft_as_that_annotator_has_it(self):
         moderating("mod_all")
-        self.assertEqual([n > 0 for n in call("iaa_pending", bases={"0": "ann", "1": "ann"})], [True, True])
+        self.assertEqual([len(ps) > 0 for ps in call("iaa_overview")], [True, True])
         for i in (0, 1):
-            ops = [c for it in call("iaa_changes", i=i, other="ben")["items"] for c in it["changes"]]
-            res = call("apply_changes", i=i, name="global_change", changes=ops)
+            ids = [p["id"] for p in points(i)]
+            res = call("apply_changes", i=i, name="global_change", changes=[c for p in points(i) for c in p["take"].get("ben", [])])
             self.assertTrue(all(a["ok"] for a in res["applied"]), res)
-        self.assertEqual([call("iaa_changes", i=i, other="ben")["items"] for i in (0, 1)], [[], []])
-        self.assertEqual(call("iaa_pending", bases={"0": "ann", "1": "ann"}), [0, 0])
+            # the points are the same ones (named as before, however the draft changed), now with ben's reading
+            after = points(i)
+            self.assertLessEqual({p["id"] for p in after if not p["id"].startswith(("edge|", "node|"))}, set(ids))
+            self.assertTrue(all(p["current"]["key"] == p["readings"]["ben"]["key"] for p in after), [told(p) for p in after])
+            self.assertTrue(all(not p["take"].get("ben") and p["take"].get("ann") for p in after))
         text = call("render", auto_align=False)["text"]
         for piece in ("dead-01", ":aspect activity", ":ARG2 (s1a / and", "huge", ":degree", "(s1l :before s1d)",
                       "(s1d :overlap s1m)", "(author :full-affirmative s1m)", "event", "(s1p :subset-of s2p)"):
             self.assertIn(piece, text)
         self.assertNotIn("(s1l :overlap s1m)", text)
 
-    def test_one_change_taken_is_gone_and_one_left_is_not_counted(self):
+    def test_a_point_says_what_every_one_of_several_annotators_has(self):
+        cat = GOLD.replace("(s2t / thing)", "(s2t / event)").replace("die-01", "dead-01")
+        moderating("mod_three", another_annotation(), cat)
+        by = {p["id"]: p for i in (0, 1) for p in points(i)}
+        # two of the three have another concept than the draft: one point, each with the same change
+        p = by["concept|ann:s1d"]
+        self.assertEqual({n: r["key"] for n, r in p["readings"].items()}, {"ann": "die-01", "ben": "dead-01", "cat": "dead-01"})
+        self.assertEqual(p["take"]["ben"], p["take"]["cat"])
+        self.assertNotIn("ann", p["take"])
+        # where only one differs, the two others have the draft's reading
+        self.assertEqual({n: r["key"] for n, r in by["attribute|ann:s1f|aspect"]["readings"].items()}, {"ann": "state", "ben": "activity", "cat": "state"})
+        # the overview is the same points without their changes; a point with no change that gives a reading is blocked
+        overview = call("iaa_overview")
+        self.assertEqual([[p["id"] for p in ps] for ps in overview], [[p["id"] for p in points(i)] for i in (0, 1)])
+        self.assertTrue(all("take" not in p and p["blocked"] is False for ps in overview for p in ps))
+
+    def test_a_model_is_given_the_annotations_and_the_points_numbered(self):
+        moderating("mod_brief")
+        req = call("panel_start", name="adjudicate", i=1)
+        self.assertEqual(req["role"], "adjudicate")
+        self.assertIn("### Annotator ben", req["input"])
+        self.assertIn("1. concept — thing: the draft has thing; ann has thing; ben has event", req["input"])
+        self.assertEqual(sorted(req["schema"]["properties"]), ["decisions", "summary"])
+        done = call("panel_complete", name="adjudicate", i=1, model="test",
+                    output={"decisions": [{"point": 1, "take": "ben", "why": "an event"}, {"point": 2, "take": "either", "why": "both"}], "summary": "close"})
+        self.assertTrue(done["done"])
+
+    def test_one_reading_taken_changes_that_point_only(self):
         moderating("mod_one", GOLD.replace("(s2t / thing)", "(s2t / event)").replace("(s1p :same-entity s2p)", "(s1p :subset-of s2p)"))
-        items = call("iaa_changes", i=1, other="ben")["items"]
-        self.assertEqual(sorted(it["kind"] for it in items), ["concept", "document-label"])
-        self.assertEqual(call("iaa_pending", bases={"1": "ann"}), [0, 2])
-        concept = next(it for it in items if it["kind"] == "concept")
-        label = next(it for it in items if it["kind"] == "document-label")
-        call("apply_changes", i=1, name="global_change", changes=concept["changes"])
-        self.assertEqual([it["key"] for it in call("iaa_changes", i=1, other="ben")["items"]], [label["key"]])
-        # the moderator leaves the other one as the base has it: nothing is left to decide
-        self.assertEqual(call("iaa_pending", bases={"1": "ann"}, closed={"1": [label["key"]]}), [0, 0])
+        ps = points(1)
+        self.assertEqual(sorted(p["kind"] for p in ps), ["concept", "document-label"])
+        concept = next(p for p in ps if p["kind"] == "concept")
+        call("apply_changes", i=1, name="global_change", changes=concept["take"]["ben"])
+        after = {p["kind"]: p for p in points(1)}
+        self.assertEqual((after["concept"]["current"]["key"], after["document-label"]["current"]["key"]), ("event", "same-entity"))
+        # the annotators still differ there: the point stays, to be told which way it went
+        self.assertEqual(after["concept"]["id"], concept["id"])
 
     def test_words_only_found_for_a_node_of_the_base_are_not_a_difference(self):
         # the file gives 海绵 no words; the page finds them when the sentence is put in
@@ -588,7 +633,7 @@ class Comparison(unittest.TestCase):
         call("iaa_open", annotations=[{"name": "ann", "text": text}, {"name": "ben", "text": text.replace("s1x2: 0-0", "s1x2: 4-5")}])
         call("iaa_take", i=0, name="ann", chosen={})
         self.assertEqual(node("s1x2")["align"], "4-5")
-        self.assertEqual(call("iaa_changes", i=0, other="ben")["items"], [])
+        self.assertEqual(points(0), [])
 
 
 if __name__ == "__main__":

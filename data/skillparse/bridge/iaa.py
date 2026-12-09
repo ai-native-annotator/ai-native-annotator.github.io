@@ -1,28 +1,28 @@
-"""Several people's annotation of the same document, compared (the moderate mode).
+"""Several people's annotation of the same document, compared and adjudicated (Adjudicate mode).
 
 Each annotation is a .umr file's text. Two annotations are compared with AnCast++ (Sun and Xue
 2024; umr4nlp/ancast, vendored as it is released, run with its own defaults): for each sentence
 it pairs the concepts of the two graphs by anchoring the ones that are alike and broadcasting
 along their neighbours, and scores the labeled relations; over the document it scores the modal
 dependencies, and the temporal and coreference relations by their closures, and gives a
-comprehensive score. From its pairing of the nodes come
+comprehensive score. From its pairing of the nodes come the scores (per sentence AnCast's labeled
+relation F; per document its sentence, modal, temporal, coreference and comprehensive F) and
+whether a sentence is the same in every annotation.
 
-  the scores      per sentence AnCast's labeled relation F; per document its sentence, modal,
-                  temporal, coreference and comprehensive F
-  the differences a node only one has, a different concept, attribute, role or alignment, a
-                  relation only one has, a document-level relation only one has or labelled differently
-  B as A names it B's text with every paired variable renamed to A's, so the two texts can be read
-                  side by side line by line
+Adjudicating goes from a draft: the document being adjudicated starts as one annotator's (the
+base), and every annotator is compared with the draft as it is now (Comparison.against):
 
-and, for the sentence a moderator takes from one annotator, its document-level relations with the
+  changes   what one annotator has differently from the draft, each difference with the changes
+            of the draft that take it (apply_change's operations, and the document-level ones)
+  points    the same over all the annotators at once: every place where they do not all have
+            what the draft has, with what each of them has there (its reading), the changes
+            that give the draft an annotator's reading, and where the place is written in each
+            text (so that the page can mark it). A point is named by where it is in the
+            annotators' own files, so it stays the same point when the draft changes
+  briefing  what a model is told to adjudicate a sentence: the draft, every annotation, the points
+
+and, for the sentence put into the draft from one annotator, its document-level relations with the
 variables of other sentences renamed to those of the annotator each of them was taken from.
-
-Moderating goes from a base: the document being moderated starts as one annotator's, and what
-another annotator has differently is offered as changes of it (`changes`), each in the words a
-change of a graph is asked for anywhere in the page (apply_change's operations, and the
-document-level ones), so that a moderator takes one, leaves it, or says what it should be. They
-are worked out against the document as it is now (Comparison.against): a change taken is no
-longer a difference, and what the moderator changed by hand is compared like the rest.
 """
 import re
 
@@ -30,7 +30,7 @@ import penman
 
 from umr_load import blocks, DOC_GROUP, DOC_TRIPLE
 
-CURRENT = None          # the comparison open in the page (Session.iaa_open), for the prompt of compare_annotations
+CURRENT = None          # the comparison open in the page (Session.iaa_open), for the prompt of adjudicate (panel.py)
 VAR = re.compile(r"^s(\d+)[A-Za-z]")
 GROUPS = ("temporal", "modal", "coref")
 
@@ -55,10 +55,6 @@ class Sentence:
             except Exception as e:
                 self.error = "%s: %s" % (type(e).__name__, e)
         self.relations = doc_relations(self.doc)
-
-    @property
-    def size(self):
-        return len(self.concept) + len(self.attrs) + len(self.rels) + (1 if self.top else 0)
 
     def text(self, var):
         """A node as a person reads it: its concept and the words it is aligned to."""
@@ -118,34 +114,61 @@ def _ancast():
     return DocumentMatch, MatchResolution, AncastSentence, get_edge_list_temp, get_edge_list_coref, protected_divide
 
 
+def _match(A, B, k, dm, align=None):
+    """AnCast's match of two annotations of sentence k (0-based), with the settings of `dm` (a
+    DocumentMatch); None when one of them has no graph AnCast can read. `align`: A's alignment
+    to pair by, when it is more than A.align (words found for a node count here)."""
+    _, MatchResolution, AncastSentence, _, _, _ = _ancast()
+    if not (A.concept and B.concept):
+        return None
+    span = lambda al: {v: "%d-%d" % tuple(x) for v, x in al.items()}  # noqa: E731
+    ta = AncastSentence(sent=" ".join(A.words), semantic_text=A.graph, alignment=span(A.align if align is None else align),
+                        sent_num=k + 1, format="umr")
+    tb = AncastSentence(sent=" ".join(B.words), semantic_text=B.graph, alignment=span(B.align), sent_num=k + 1, format="umr")
+    if ta.invalid or tb.invalid:
+        return None
+    return MatchResolution(ta, tb, Cneighbor=dm.Cneighbor, sense_coefficient=dm.sense_coefficient,
+                           separate_1_and_2=dm.separate_1_and_2, use_alignment=dm.use_alignment,
+                           use_smatch_top=dm.use_smatch_top)
+
+
+def _paired(res, A, B):
+    """{A's variable: B's} of a match: each node of B once."""
+    m, taken = {}, set()
+    for a, b in (res.match_list01.items() if res else ()):
+        if a in A.concept and b in B.concept and b not in taken:
+            m[a] = b
+            taken.add(b)
+    return m
+
+
+def pairing(A, B, k, align=None):
+    """AnCast's pairing of two annotations of sentence k (0-based): {A's variable: B's}."""
+    return _paired(_match(A, B, k, _ancast()[0](), align), A, B)
+
+
+def same_graph(A, B):
+    """Whether two annotations of a sentence are the same graph written with the same variables."""
+    return (not A.error and not B.error and A.top == B.top and A.concept == B.concept
+            and sorted(A.rels) == sorted(B.rels) and sorted(A.attrs) == sorted(B.attrs))
+
+
 class Pair:
     """Annotator a's and annotator b's annotation of the document, compared by AnCast++ (a is its
     "test" side, b its "gold" side)."""
 
     def __init__(self, sa, sb):
-        DocumentMatch, MatchResolution, AncastSentence, edges_temporal, edges_coref, divide = _ancast()
+        DocumentMatch, _, _, edges_temporal, edges_coref, divide = _ancast()
         self.sa, self.sb = sa, sb
         self.maps, self.sent = [], []
         dm = DocumentMatch()                # AnCast's own defaults, as its command line runs
         for k, (A, B) in enumerate(zip(sa, sb)):
-            res = None
-            if A.concept and B.concept:
-                span = lambda S: {v: "%d-%d" % x for v, x in S.align.items()}  # noqa: E731
-                ta = AncastSentence(sent=" ".join(A.words), semantic_text=A.graph, alignment=span(A), sent_num=k + 1, format="umr")
-                tb = AncastSentence(sent=" ".join(B.words), semantic_text=B.graph, alignment=span(B), sent_num=k + 1, format="umr")
-                if not ta.invalid and not tb.invalid:
-                    res = MatchResolution(ta, tb, Cneighbor=dm.Cneighbor, sense_coefficient=dm.sense_coefficient,
-                                          separate_1_and_2=dm.separate_1_and_2, use_alignment=dm.use_alignment,
-                                          use_smatch_top=dm.use_smatch_top)
-                    dm.add_doct_info(res, test_doc=A.doc, gold_doc=B.doc)
-                    dm.macro_avg(res)
-            m, taken = {}, set()
-            for a, b in (res.match_list01.items() if res else ()):
-                if a in A.concept and b in B.concept and b not in taken:
-                    m[a] = b
-                    taken.add(b)
-            self.maps.append(m)
-            self.sent.append({"f": round(float(res.lbd_fscore), 4), "concept": round(float(res.concept_match_fscore), 4)} if res else None)
+            res = _match(A, B, k, dm)
+            if res:
+                dm.add_doct_info(res, test_doc=A.doc, gold_doc=B.doc)
+                dm.macro_avg(res)
+            self.maps.append(_paired(res, A, B))
+            self.sent.append(round(float(res.lbd_fscore), 4) if res else None)
         p, r = dm.semantic_metric_precision.compute("lr"), dm.semantic_metric_recall.compute("lr")
         total = {"sent": divide(2 * p * r, p + r), "modal": dm.calculate_modal()[2],
                  "temporal": dm.calculate_TCTC("temporal", edges_temporal)[2],
@@ -155,145 +178,53 @@ class Pair:
         self.total = {k: round(float(v), 4) for k, v in total.items()}
         self.forward = {a: b for m in self.maps for a, b in m.items()}      # a's variable -> b's, all sentences
         self.back = {b: a for a, b in self.forward.items()}
+        self.sames = [self._same(i) for i in range(len(self.maps))]
 
-    def doc_same(self, i):
-        """The document-level relations of sentence i both have (as a names them), only a has, only b has."""
+    def _same(self, i):
+        """Whether the two annotations of sentence i are the same: graph, and document-level relations."""
         ra = self.sa[i].relations
         rb = [(g, self.back.get(x, x), r, self.back.get(y, y)) for g, x, r, y in self.sb[i].relations]
-        both = [x for x in ra if x in rb]
-        return both, [x for x in ra if x not in rb], [x for x in rb if x not in ra]
+        return identical(self.sa[i], self.sb[i], self.maps[i]) and sorted(ra) == sorted(rb)
 
     def same(self, i):
-        both, only_a, only_b = self.doc_same(i)
-        return identical(self.sa[i], self.sb[i], self.maps[i]) and not only_a and not only_b
+        return self.sames[i]
 
-    def scores(self, i):
-        """Sentence i: AnCast's labeled relation F of the two graphs and its concept F (None when
-        one side has no graph), and whether the two annotations are the same."""
-        s = self.sent[i] or {"f": None, "concept": None}
-        return {"f": s["f"], "concept": s["concept"], "same": self.same(i)}
 
-    def renamed(self, i):
-        """B's graph and document-level annotation of sentence i with a's names for the paired variables."""
-        used = set(self.forward)
-
-        def name(v):
-            if v in self.back:
-                return self.back[v]
-            return v + "_b" if v in used else v
-        mine = sorted({v for S in self.sb for v in S.concept}, key=len, reverse=True)
-        if not mine:
-            return self.sb[i].graph, self.sb[i].doc
-        token = re.compile(r"(?<![\w-])(%s)(?![\w-])" % "|".join(re.escape(v) for v in mine))
-        fix = lambda text: token.sub(lambda mt: name(mt.group(1)), text)  # noqa: E731
-        return fix(self.sb[i].graph), fix(self.sb[i].doc)
-
-    def differences(self, i):
-        """What the two annotations of sentence i do differently: [{kind, where, a, b}], a and b
-        what each has there (None: nothing)."""
-        A, B, m = self.sa[i], self.sb[i], self.maps[i]
-        inv = {b: a for a, b in m.items()}
-        out = []
-
-        def add(kind, where, a, b):
-            out.append({"kind": kind, "where": where, "a": a, "b": b})
-
-        for S, side in ((A, "a"), (B, "b")):
-            if S.error:
-                add("unreadable", "", S.error if side == "a" else None, S.error if side == "b" else None)
-        for a in A.concept:
-            b = m.get(a)
-            if not b:
-                add("node", A.text(a), A.text(a), None)
+def _joined(nodes, rels):
+    """`nodes`, in their order, in groups of those joined to one another by the edges `rels`."""
+    left, groups = set(nodes), []
+    for first in nodes:
+        if first not in left:
+            continue
+        group, todo = [], [first]
+        while todo:
+            x = todo.pop(0)
+            if x not in left:
                 continue
-            if A.concept[a] != B.concept[b]:
-                add("concept", A.text(a), A.concept[a], B.concept[b])
-            if A.align.get(a) != B.align.get(b):
-                span = lambda S, v: "%d-%d %s" % (S.align[v] + (" ".join(S.words[S.align[v][0] - 1:S.align[v][1]]),)) if v in S.align else "0-0"  # noqa: E731
-                add("alignment", A.text(a), span(A, a), span(B, b))
-            xa = [(r, t) for s, r, t in A.attrs if s == a]
-            xb = [(r, t) for s, r, t in B.attrs if s == b]
-            for r in sorted({r for r, _ in xa + xb}):
-                va, vb = sorted(t for x, t in xa if x == r), sorted(t for x, t in xb if x == r)
-                if va != vb:
-                    add("attribute", A.text(a), ":%s %s" % (r, " ".join(va)) if va else None, ":%s %s" % (r, " ".join(vb)) if vb else None)
-        for b in B.concept:
-            if b not in inv:
-                add("node", B.text(b), None, B.text(b))
-        if A.top and B.top and m.get(A.top) != B.top:
-            add("top", "", A.text(A.top), B.text(B.top))
-        rels_b, told = set(B.rels), set()
-        for s, r, t in A.rels:
-            bs, bt = m.get(s), m.get(t)
-            if bs and bt and (bs, r, bt) in rels_b:
-                continue
-            where = "%s → %s" % (A.text(s), A.text(t))
-            other = sorted(x for (p, x, q) in B.rels if p == bs and q == bt) if bs and bt else []
-            if other:
-                add("role", where, ":" + r, " ".join(":" + x for x in other))
-                told.update((bs, x, bt) for x in other)
-            else:
-                add("relation", where, ":" + r, None)
-        rels_a = {(m.get(s), r, m.get(t)) for s, r, t in A.rels}
-        for s, r, t in B.rels:
-            if (s, r, t) not in rels_a and (s, r, t) not in told:
-                add("relation", "%s → %s" % (B.text(s), B.text(t)), None, ":" + r)
-
-        def end(x, S_all):
-            k = VAR.match(x)
-            S = S_all[int(k.group(1)) - 1] if k and 0 < int(k.group(1)) <= len(S_all) else None
-            return S.text(x) if S else x
-        both, only_a, only_b = self.doc_same(i)
-        pairs_b = {(g, x, y): r for g, x, r, y in only_b}
-        for g, x, r, y in only_a:
-            where = "%s: %s → %s" % (g, end(x, self.sa), end(y, self.sa))
-            if (g, x, y) in pairs_b:
-                add("document-label", where, ":" + r, ":" + pairs_b.pop((g, x, y)))
-            else:
-                add("document", where, ":" + r, None)
-        for (g, x, y), r in pairs_b.items():
-            add("document", "%s: %s → %s" % (g, end(self.forward.get(x, x), self.sb), end(self.forward.get(y, y), self.sb)), None, ":" + r)
-        return out
-
-
-def pairing(A, B, k, align=None):
-    """AnCast's pairing of two annotations of sentence k (0-based): {A's variable: B's}. `align`:
-    A's alignment to pair by, when it is more than A.align (words found for a node count here)."""
-    DocumentMatch, MatchResolution, AncastSentence, _, _, _ = _ancast()
-    if not (A.concept and B.concept):
-        return {}
-    dm = DocumentMatch()
-    span = lambda al: {v: "%d-%d" % tuple(x) for v, x in al.items()}  # noqa: E731
-    ta = AncastSentence(sent=" ".join(A.words), semantic_text=A.graph, alignment=span(A.align if align is None else align),
-                        sent_num=k + 1, format="umr")
-    tb = AncastSentence(sent=" ".join(B.words), semantic_text=B.graph, alignment=span(B.align), sent_num=k + 1, format="umr")
-    if ta.invalid or tb.invalid:
-        return {}
-    res = MatchResolution(ta, tb, Cneighbor=dm.Cneighbor, sense_coefficient=dm.sense_coefficient,
-                          separate_1_and_2=dm.separate_1_and_2, use_alignment=dm.use_alignment,
-                          use_smatch_top=dm.use_smatch_top)
-    m, taken = {}, set()
-    for a, b in res.match_list01.items():
-        if a in A.concept and b in B.concept and b not in taken:
-            m[a] = b
-            taken.add(b)
-    return m
+            left.discard(x)
+            group.append(x)
+            todo += [q for s, _, q in rels if s == x and q in left] + [s for s, _, q in rels if q == x and s in left]
+        groups.append(group)
+    return groups
 
 
 def changes(M, B, m, back, effective, label, other_label):
-    """What annotation B of a sentence has differently from the base M, as changes of M:
-    [{key, kind, where, base, other, changes, why}].
+    """What annotation B of a sentence has differently from the draft M, as changes of M:
+    [{kind, place, where, base, other, keys, changes, why}].
 
-      kind, where   what differs and at which node or relation (as `differences` names them)
-      base, other   what each has there (None: nothing)
-      changes       the changes of M that make it as B has it: apply_change's operations and the
-                    document-level ones, with M's variables; a new node is named "new-<B's name>"
-                    until it is made
+      kind, where   what differs and at which node or relation
+      base, other   what each has there, as a person reads it (None: nothing)
+      keys          the same two as they are compared: what two annotators have at a place is the
+                    same reading when their keys are equal
+      place         where it is in the draft: ("concept", var), ("alignment", var), ("attribute",
+                    var, name), ("node", "-", vars…: nodes only the draft has), ("node", "+", B's
+                    vars…: nodes only B has), ("edge", source, target), ("top",), ("doc", group,
+                    source, target), ("doc?", group, B's source, B's target: a relation with a
+                    node the draft has no counterpart of), ("unreadable",)
+      changes       the changes of M that make it as B has it there: apply_change's operations and
+                    the document-level ones, with M's variables; a new node is named "new-<B's
+                    name>" until it is made
       why           why no change does it (then `changes` is empty): a person changes it by hand
-      key           by which a decision about the difference is remembered: its kind, the base's
-                    variables it is at, and what each of the two has there. A change elsewhere in
-                    the sentence leaves it as it is; a change of what the base has there makes it
-                    another difference
 
     m: {M's variable: B's}. back(v): M's name of B's node v (of any sentence), None when M has no
     counterpart. effective: {M's variable: (first, last)}, the words M's nodes are at, found ones
@@ -302,53 +233,45 @@ def changes(M, B, m, back, effective, label, other_label):
     inv = {b: a for a, b in m.items()}
     out = []
 
-    def add(kind, at, where, base, other, ops, why=None):
-        out.append({"key": " | ".join(str(x) for x in (kind,) + tuple(at) + (base, other)), "kind": kind, "where": where,
-                    "base": base, "other": other, "changes": [] if why else ops, "why": why})
+    def add(kind, place, where, base, other, ops, why=None, keys=None):
+        out.append({"kind": kind, "place": tuple(place), "where": where, "base": base, "other": other,
+                    "keys": tuple(keys) if keys else (base, other), "changes": [] if why else ops, "why": why})
 
     for S, mine in ((M, True), (B, False)):
         if S.error:
-            add("unreadable", (), "", S.error if mine else None, None if mine else S.error, [], "the graph cannot be read: %s" % S.error)
+            add("unreadable", ("unreadable",), "", S.error if mine else None, None if mine else S.error, [],
+                "the graph cannot be read: %s" % S.error)
     if M.error or B.error:
         return out
 
-    # a node only the base has
-    for a in M.concept:
-        if a not in m:
-            add("node", (a,), M.text(a), M.text(a), None, [{"op": "delete_node", "var": a}],
-                "it is the top of the graph: change the sentence by hand" if a == M.top else None)
+    # nodes only the draft has: those joined to one another go together (the last ones first)
+    for group in _joined([a for a in M.concept if a not in m], M.rels):
+        rest = [a for a in group if a != M.top]
+        add("node", ("node", "-") + tuple(group), M.text(group[0]), ", ".join(M.text(a) for a in group), None,
+            [{"op": "delete_node", "var": a} for a in reversed(rest)],
+            None if rest else "it is the top of the graph: change the sentence by hand", keys=("has", "none"))
 
     # the nodes both have
     span = lambda S, x: "%d-%d %s" % (x[0], x[1], " ".join(S.words[x[0] - 1:x[1]])) if x else "0-0"  # noqa: E731
+    at = lambda x: "%d-%d" % tuple(x) if x else "0-0"  # noqa: E731
     for a, b in m.items():
         if M.concept[a] != B.concept[b]:
-            add("concept", (a,), M.text(a), M.concept[a], B.concept[b], [{"op": "rename_node", "var": a, "concept": B.concept[b]}])
+            add("concept", ("concept", a), M.text(a), M.concept[a], B.concept[b], [{"op": "rename_node", "var": a, "concept": B.concept[b]}])
         theirs = B.align.get(b)
-        # words only found for the base's node are not a difference from a node given none
+        # words only found for the draft's node are not a difference from a node given none
         if (theirs != effective.get(a)) if theirs else (a in M.align):
-            add("alignment", (a,), M.text(a), span(M, effective.get(a)), span(B, theirs),
-                [{"op": "set_span", "var": a, "span": list(theirs) if theirs else None}])
+            add("alignment", ("alignment", a), M.text(a), span(M, effective.get(a)), span(B, theirs),
+                [{"op": "set_span", "var": a, "span": list(theirs) if theirs else None}], keys=(at(effective.get(a)), at(theirs)))
         xa = [(r, x) for s, r, x in M.attrs if s == a]
         xb = [(r, x) for s, r, x in B.attrs if s == b]
         for r in sorted({r for r, _ in xa + xb}):
             va, vb = sorted(x for q, x in xa if q == r), sorted(x for q, x in xb if q == r)
             if va != vb:
-                add("attribute", (a,), M.text(a), ":%s %s" % (r, " ".join(va)) if va else None, ":%s %s" % (r, " ".join(vb)) if vb else None,
-                    [{"op": "set_attribute", "var": a, "attribute": r, "value": vb[0] if vb else None}])
+                add("attribute", ("attribute", a, r), M.text(a), ":%s %s" % (r, " ".join(va)) if va else None, ":%s %s" % (r, " ".join(vb)) if vb else None,
+                    [{"op": "set_attribute", "var": a, "attribute": r, "value": vb[0] if vb else None}], keys=(" ".join(va), " ".join(vb)))
 
     # nodes only the other has: those joined to one another come together, hung from a node both have
-    seen = set()
-    for first in B.concept:
-        if first in inv or first in seen:
-            continue
-        group, todo = [], [first]
-        while todo:
-            x = todo.pop(0)
-            if x in seen:
-                continue
-            seen.add(x)
-            group.append(x)
-            todo += [q for s, _, q in B.rels if s == x and q not in inv] + [s for s, _, q in B.rels if q == x and s not in inv]
+    for group in _joined([b for b in B.concept if b not in inv], B.rels):
         inside = set(group)
         name = lambda b: "new-%s" % b  # noqa: E731
         ops, placed, used = [], set(), set()
@@ -389,59 +312,76 @@ def changes(M, B, m, back, effective, label, other_label):
                 s, r, x = e
                 if e not in used and (s in inside or x in inside) and ref(s) and ref(x):
                     ops.append({"op": "add_relation", "source": ref(s), "role": r, "target": ref(x)})
-        under = (inv[hang[0]] if hang[0] in inv else inv[hang[2]],) if hang is not None else ()
-        add("node", under, B.text(group[0]), None, ", ".join(B.text(b) for b in group), ops,
-            None if hang is not None else "it is joined to no node the base has: change the sentence by hand")
+        add("node", ("node", "+") + tuple(group), B.text(group[0]), None, ", ".join(B.text(b) for b in group), ops,
+            None if hang is not None else "it is joined to no node the draft has: change the sentence by hand", keys=("none", "has"))
 
     if M.top and B.top and m.get(M.top) != B.top:
-        add("top", (), "", M.text(M.top), B.text(B.top), [], "the top of a graph is not changed by a change: change the sentence by hand")
+        add("top", ("top",), "", M.text(M.top), B.text(B.top), [], "the top of a graph is not changed by a change: change the sentence by hand",
+            keys=(M.top, inv.get(B.top) or "?" + B.top))
 
-    # the relations between nodes both have (one with a node only one has goes with that node)
-    rels_m, rels_b, told = set(M.rels), set(B.rels), set()
-    for s, r, x in M.rels:
-        if s not in m or x not in m or (m[s], r, m[x]) in rels_b:
-            continue
-        where = "%s → %s" % (M.text(s), M.text(x))
-        other = sorted(q for p, q, o in B.rels if p == m[s] and o == m[x] and (s, q, x) not in rels_m)
-        if other:
-            add("role", (s, x), where, ":" + r, ":" + other[0], [{"op": "delete_relation", "source": s, "role": r, "target": x},
-                                                       {"op": "add_relation", "source": s, "role": other[0], "target": x}])
-            told.add((m[s], other[0], m[x]))
-        else:
-            add("relation", (s, x), where, ":" + r, None, [{"op": "delete_relation", "source": s, "role": r, "target": x}])
-    for s, r, x in B.rels:
-        if s in inv and x in inv and (inv[s], r, inv[x]) not in rels_m and (s, r, x) not in told:
-            add("relation", (inv[s], inv[x]), "%s → %s" % (M.text(inv[s]), M.text(inv[x])), None, ":" + r,
-                [{"op": "add_relation", "source": inv[s], "role": r, "target": inv[x]}])
+    # the relations between two nodes both have (one with a node only one has goes with that node)
+    roles = lambda rs: " ".join(":" + r for r in rs) or None  # noqa: E731
+    ends = []
+    for s, x in [(s, x) for s, _, x in M.rels if s in m and x in m] + [(inv[s], inv[x]) for s, _, x in B.rels if s in inv and x in inv]:
+        if (s, x) not in ends:
+            ends.append((s, x))
+    for s, x in ends:
+        mine = sorted(r for p, r, q in M.rels if p == s and q == x)
+        theirs = sorted(r for p, r, q in B.rels if p == m[s] and q == m[x])
+        drop, more = [r for r in mine if r not in theirs], [r for r in theirs if r not in mine]
+        if drop or more:
+            add("role" if drop and more else "relation", ("edge", s, x), "%s → %s" % (M.text(s), M.text(x)), roles(mine), roles(theirs),
+                [{"op": "delete_relation", "source": s, "role": r, "target": x} for r in drop]
+                + [{"op": "add_relation", "source": s, "role": r, "target": x} for r in more], keys=(" ".join(mine), " ".join(theirs)))
 
     # the document-level relations
     def doc_op(what, g, x, r, y):
         # (author :<strength> <event>) is written from the event's modal strength, and changed there
         if g == "modal" and x == "author":
-            return [{"op": "set_attribute", "var": y, "attribute": "modstr", "value": None if what == "delete" else r}]
-        return [{"op": "%s_doc_relation" % what, "group": g, "source": x, "relation": r, "target": y}]
+            return {"op": "set_attribute", "var": y, "attribute": "modstr", "value": None if what == "delete" else r}
+        return {"op": "%s_doc_relation" % what, "group": g, "source": x, "relation": r, "target": y}
 
     theirs = [(g, back(x), r, back(y), x, y) for g, x, r, y in B.relations]
-    have = set(M.relations)
-    there = {(g, x, r, y) for g, x, r, y, _, _ in theirs}
-    only_b = [q for q in theirs if None in (q[1], q[3]) or q[:4] not in have]
-    relabel = {(g, x, y): r for g, x, r, y, _, _ in only_b if x is not None and y is not None}
-    for g, x, r, y in M.relations:
-        if (g, x, r, y) in there:
-            continue
-        where = "%s: %s → %s" % (g, label(x), label(y))
-        if (g, x, y) in relabel:
-            r2 = relabel.pop((g, x, y))
-            add("document-label", (g, x, y), where, ":" + r, ":" + r2, doc_op("set", g, x, r2, y))
-        else:
-            add("document", (g, x, y), where, ":" + r, None, doc_op("delete", g, x, r, y))
-    for g, x, r, y, ox, oy in only_b:
+    between = []
+    for g, x, y in [(g, x, y) for g, x, _, y in M.relations] + [(g, x, y) for g, x, _, y, _, _ in theirs if x is not None and y is not None]:
+        if (g, x, y) not in between:
+            between.append((g, x, y))
+    for g, x, y in between:
+        mine = [r for G, X, r, Y in M.relations if (G, X, Y) == (g, x, y)]
+        other = [r for G, X, r, Y, _, _ in theirs if (G, X, Y) == (g, x, y)]
+        drop, more = [r for r in mine if r not in other], [r for r in other if r not in mine]
+        if drop or more:
+            relabel = min(len(drop), len(more))
+            add("document-label" if relabel else "document", ("doc", g, x, y), "%s: %s → %s" % (g, label(x), label(y)), roles(mine), roles(other),
+                [doc_op("set", g, x, more[k], y) for k in range(relabel)] + [doc_op("delete", g, x, r, y) for r in drop[relabel:]]
+                + [doc_op("add", g, x, r, y) for r in more[relabel:]], keys=(" ".join(sorted(mine)), " ".join(sorted(other))))
+    for g, x, r, y, ox, oy in theirs:
         if x is None or y is None:
-            add("document", (g, ox, oy), "%s: %s → %s" % (g, other_label(ox), other_label(oy)), None, ":" + r, [],
-                "one of its nodes has no counterpart in the base: add the node first, or change the sentence by hand")
-        elif relabel.get((g, x, y)) == r:
-            add("document", (g, x, y), "%s: %s → %s" % (g, label(x), label(y)), None, ":" + r, doc_op("add", g, x, r, y))
+            add("document", ("doc?", g, ox, oy), "%s: %s → %s" % (g, other_label(ox), other_label(oy)), None, ":" + r, [],
+                "one of its nodes has no counterpart in the draft: add the node first, or change the sentence by hand", keys=("", r))
     return out
+
+
+def moderated_of(engine):
+    """moderated(j): sentence j of the open document (the draft) as it is now, to compare an
+    annotator's with: (Sentence, {variable: the words it is at}). The sentence's own alignment is
+    what somebody gave its nodes; words only found for a node are in the second."""
+    seen = {}
+
+    def moderated(j):
+        if j not in seen:
+            g = engine.graph(int(j), auto_align=False)
+            given, at = {}, {}
+            for n in g["nodes"]:
+                lo, hi = (int(x) for x in str(n["align"]).split("-"))
+                if lo:
+                    at[n["var"]] = (lo, hi)
+                    if not n.get("settled"):
+                        given[n["var"]] = [lo, hi]
+            seen[j] = (Sentence({"words": g["tokens"], "graph": g["penman"] if g["nodes"] else "",
+                                 "align": given, "doc": g["document"] or ""}), at)
+        return seen[j]
+    return moderated
 
 
 class Comparison:
@@ -469,24 +409,45 @@ class Comparison:
         self.n = n
         self.pairs = {(a, b): Pair(self.sents[a], self.sents[b])
                       for k, a in enumerate(self.names) for b in self.names[k + 1:]}
-        # the document being moderated against an annotator's: {(annotator, sentence): (what the
-        # moderated sentence was, AnCast's pairing of it with the annotator's)}
+        # the draft against an annotator's: {(annotator, sentence): (what the draft's sentence
+        # was, AnCast's pairing of it with the annotator's, the pairing the other way)}
         self.kept = {}
 
-    def _against(self, j, other, moderated):
-        """{the moderated document's variable: `other`'s}, for sentence j as it is now."""
+    def between(self, a, b, j):
+        """{a's variable: b's} for sentence j, as the two annotators were paired when they were compared."""
+        if (a, b) in self.pairs:
+            return self.pairs[(a, b)].maps[j]
+        return {y: x for x, y in self.pairs[(b, a)].maps[j].items()}
+
+    def _against(self, j, other, moderated, inverse=False):
+        """{the draft's variable: `other`'s} for sentence j as it is now (inverse: the other way).
+        A draft sentence that is still an annotator's own is not paired again: it is paired as
+        that annotator was."""
         M, effective = moderated(j)
         was = (M.graph, tuple(sorted(effective.items())))
         hit = self.kept.get((other, j))
         if not hit or hit[0] != was:
-            hit = self.kept[(other, j)] = (was, pairing(M, self.sents[other][j], j, effective))
-        return hit[1]
+            B = self.sents[other][j]
+            source = next((name for name in [other] + self.names if same_graph(M, self.sents[name][j])), None)
+            if source == other:
+                m = {v: v for v in M.concept}
+            elif source:
+                m = dict(self.between(source, other, j))
+            else:
+                m = pairing(M, B, j, effective)
+            hit = self.kept[(other, j)] = (was, m, {b: a for a, b in m.items()})
+        return hit[2 if inverse else 1]
+
+    def _sentence_of(self, v):
+        k = VAR.match(str(v))
+        j = int(k.group(1)) - 1 if k else -1
+        return j if 0 <= j < self.n else None
 
     def against(self, i, other, moderated):
-        """What `other` has differently in sentence i from the document being moderated, as changes
-        of it (`changes`), and `other`'s own annotation of the sentence with the moderated
-        document's names for the nodes both have. moderated(j): the document's sentence j as it is
-        now, (Sentence, {variable: the words it is at})."""
+        """What `other` has differently in sentence i from the draft, as changes of it (`changes`),
+        and `other`'s own annotation of the sentence with the draft's names for the nodes both
+        have: {"items", "text": {graph, document}, "names": {other's variable: as it is shown},
+        "m": {the draft's variable: other's}}. moderated(j): the draft's sentence j as it is now."""
         i = int(i)
         if other not in self.sents:
             raise ValueError("no annotation by %s is being compared" % other)
@@ -494,70 +455,232 @@ class Comparison:
         B = self.sents[other][i]
         m = self._against(i, other, moderated)
 
-        def sentence_of(v):
-            k = VAR.match(str(v))
-            j = int(k.group(1)) - 1 if k else -1
-            return j if 0 <= j < self.n else None
-
         def back(v):
-            j = sentence_of(v)
+            j = self._sentence_of(v)
             if j is None:
                 return None if VAR.match(str(v)) else v         # a constant is what it is
-            return {b: a for a, b in self._against(j, other, moderated).items()}.get(v)
+            return self._against(j, other, moderated, inverse=True).get(v)
 
         def label(v):
-            j = sentence_of(v)
+            j = self._sentence_of(v)
             return moderated(j)[0].text(v) if j is not None else str(v)
 
         def other_label(v):
-            j = sentence_of(v)
+            j = self._sentence_of(v)
             return self.sents[other][j].text(v) if j is not None else str(v)
 
-        # the other's text, read beside the base: its paired variables under the base's names
+        # the other's text, read beside the draft: its paired variables under the draft's names
         names = {}
-        for j in sorted({j for j in [i] + [sentence_of(v) for _, x, _, y in B.relations for v in (x, y)] if j is not None}):
+        for j in sorted({j for j in [i] + [self._sentence_of(v) for _, x, _, y in B.relations for v in (x, y)] if j is not None}):
             mine = set(moderated(j)[0].concept)
-            paired = {b: a for a, b in self._against(j, other, moderated).items()}
+            paired = self._against(j, other, moderated, inverse=True)
             for b in self.sents[other][j].concept:
                 names[b] = paired.get(b) or (b + "_" if b in mine else b)
         token = re.compile(r"(?<![\w-])(%s)(?![\w-])" % "|".join(re.escape(v) for v in sorted(names, key=len, reverse=True))) if names else None
         fix = lambda text: token.sub(lambda mt: names[mt.group(1)], text) if token else text  # noqa: E731
         return {"items": changes(M, B, m, back, effective, label, other_label),
-                "text": {"graph": fix(B.graph), "document": fix(B.doc)}}
+                "text": {"graph": fix(B.graph), "document": fix(B.doc)}, "names": names, "m": m}
 
-    def pair(self, a, b):
-        if (a, b) not in self.pairs:
-            raise ValueError("no comparison of %s with %s (the first is the one listed first)" % (a, b))
-        return self.pairs[(a, b)]
+    def points(self, i, moderated):
+        """Every place of sentence i where the annotators do not all have what the draft has:
+        {"points": [point], "texts": {annotator: {graph, document}}}. A point is
+
+          id        its name, from where it is in the annotators' own files (the first annotator
+                    who has the place, and that annotator's variables): the same point however
+                    the draft changes
+          kind, where   what differs, and at which node or relation, as a person reads it
+          current   {key, text}: what the draft has there now
+          readings  {annotator: {key, text}}: what each has there; equal keys are the same
+                    reading; null for an annotator who has no such place (a relation between
+                    nodes one of which that annotator does not have)
+          take      {annotator: [changes]}: the changes of the draft that give it that annotator's
+                    reading (none for a reading the draft has)
+          why       {annotator: why no change does it}
+          marks     {"": [where it is in the draft's text], annotator: [where in that annotator's
+                    text, as the page shows it]}: {t: "node", var} · {t: "attr", var, attr} ·
+                    {t: "edge", a, b} · {t: "doc", group, a, b}
+        """
+        i = int(i)
+        M, _ = moderated(i)
+        views = {name: self.against(i, name, moderated) for name in self.names}
+
+        def own(v):
+            """A variable of the draft (of any sentence) as the first annotator who has the node names it."""
+            j = self._sentence_of(v)
+            if j is None:
+                return str(v)
+            for name in self.names:
+                b = self._against(j, name, moderated).get(v)
+                if b:
+                    return "%s:%s" % (name, b)
+            return "draft:%s" % v
+
+        def has(name, v):
+            """Whether the annotator has a counterpart of the draft's node v (a constant: always)."""
+            j = self._sentence_of(v)
+            return j is None or v in self._against(j, name, moderated)
+
+        points, by = [], {}
+
+        def point(pid, kind, where, current, scope=None, others=None):
+            """The point named pid, made when it is first met. What an annotator with no difference
+            there has: others(annotator), or the draft's own reading when scope(annotator) says
+            the annotator has the place at all."""
+            if pid not in by:
+                by[pid] = {"id": pid, "kind": kind, "where": where, "current": current, "readings": {}, "take": {}, "why": {},
+                           "marks": {"": []}, "_rest": others or (lambda name: dict(current) if scope(name) else None)}
+                points.append(by[pid])
+            return by[pid]
+
+        def mark(p, name, marks):
+            had = p["marks"].setdefault(name, [])
+            had += [x for x in marks if x not in had]
+
+        def told(p, name, it, marks=()):
+            """Annotator `name`'s difference `it` is part of point p."""
+            had = p["readings"].get(name)
+            p["readings"][name] = {"key": it["keys"][1] if not had else "%s %s" % (had["key"], it["keys"][1]),
+                                   "text": it["other"] if not had else ", ".join(x for x in (had["text"], it["other"]) if x) or None}
+            p["take"][name] = p["take"].get(name, []) + it["changes"]
+            if it["why"]:
+                p["why"][name] = it["why"]
+            mark(p, name, marks)
+
+        def spread(p, spot, *nodes):
+            """`spot` is where point p is in the draft's text, and in the text of every annotator who has `nodes`."""
+            mark(p, "", spot)
+            for name in self.names:
+                if all(has(name, v) for v in nodes):
+                    mark(p, name, spot)
+
+        order = {name: k for k, name in enumerate(self.names)}
+        nothing = lambda name: {"key": "none", "text": None}  # noqa: E731
+
+        # nodes some annotators have and the draft does not: the same nodes of two annotators are one point
+        extra = []          # [{"members": {(annotator, variable)}, "items": [(annotator, item)]}]
+        for name in self.names:
+            for it in views[name]["items"]:
+                if it["place"][:2] != ("node", "+"):
+                    continue
+                group = it["place"][2:]
+                hit = next((c for c in extra if any(self.between(y, name, i).get(v) in group for y, v in c["members"] if y != name)), None)
+                if hit is None:
+                    hit = {"members": set(), "items": []}
+                    extra.append(hit)
+                hit["members"].update((name, v) for v in group)
+                hit["items"].append((name, it))
+        for c in extra:
+            first = min((name for name, _ in c["items"]), key=order.get)
+            mine = next(v for v in self.sents[first][i].concept if (first, v) in c["members"])
+            p = point("node|%s:%s" % (first, mine), "node", self.sents[first][i].text(mine), {"key": "none", "text": None}, others=nothing)
+            for name, it in c["items"]:
+                told(p, name, it, [{"t": "node", "var": views[name]["names"].get(v, v)} for v in it["place"][2:]])
+
+        for name in self.names:
+            view = views[name]
+            for it in view["items"]:
+                place = it["place"]
+                cls = place[0]
+                now = {"key": it["keys"][0], "text": it["base"]}
+                if cls == "unreadable":
+                    mine = it["base"] is not None
+                    p = point("unreadable|%s" % ("draft" if mine else name), "unreadable", "", {"key": "error" if mine else "", "text": it["base"]},
+                              others=lambda other: None)
+                    if not mine:
+                        told(p, name, it)
+                elif cls == "node" and place[1] == "-":
+                    group = place[2:]
+                    # named by the first annotator who has any of them, and the first of them in that annotator's own text
+                    first = next((y for y in self.names if any(has(y, a) for a in group)), None)
+                    if first:
+                        theirs = [self._against(i, first, moderated)[a] for a in group if has(first, a)]
+                        pid = "node|%s:%s" % (first, next(v for v in self.sents[first][i].concept if v in theirs))
+                    else:
+                        pid = "node|draft:%s" % group[0]
+
+                    def holder(other, group=group):
+                        got = [a for a in group if has(other, a)]
+                        if not got:
+                            return nothing(other)
+                        S, m = self.sents[other][i], self._against(i, other, moderated)
+                        return {"key": "has" if len(got) == len(group) else "part", "text": ", ".join(S.text(m[a]) for a in got)}
+                    p = point(pid, "node", it["where"], now, others=holder)
+                    told(p, name, it)
+                    mark(p, "", [{"t": "node", "var": a} for a in group])
+                    for other in self.names:
+                        mark(p, other, [{"t": "node", "var": a} for a in group if has(other, a)])
+                elif cls in ("concept", "alignment", "attribute"):
+                    a = place[1]
+                    p = point("|".join((cls, own(a)) + place[2:]), it["kind"], it["where"], now, scope=lambda other, a=a: has(other, a))
+                    told(p, name, it)
+                    spread(p, [{"t": "attr", "var": a, "attr": place[2]}] if cls == "attribute" else [{"t": "node", "var": a}], a)
+                elif cls == "top":
+                    p = point("top", "top", "", now, scope=lambda other: bool(self.sents[other][i].top))
+                    told(p, name, it, [{"t": "node", "var": view["names"].get(self.sents[name][i].top)}])
+                    mark(p, "", [{"t": "node", "var": M.top}])
+                elif cls == "edge":
+                    s, x = place[1:]
+                    p = point("edge|%s|%s" % (own(s), own(x)), it["kind"], it["where"], now, scope=lambda other, s=s, x=x: has(other, s) and has(other, x))
+                    if it["kind"] == "role":
+                        p["kind"] = "role"
+                    told(p, name, it)
+                    spread(p, [{"t": "edge", "a": s, "b": x}], s, x)
+                elif cls == "doc":
+                    g, x, y = place[1:]
+                    p = point("doc|%s|%s|%s" % (g, own(x), own(y)), it["kind"], it["where"], now, scope=lambda other, x=x, y=y: has(other, x) and has(other, y))
+                    if it["kind"] == "document-label":
+                        p["kind"] = "document-label"
+                    told(p, name, it)
+                    spread(p, [{"t": "doc", "group": g, "a": x, "b": y}], x, y)
+                elif cls == "doc?":
+                    g, ox, oy = place[1:]
+                    ends = []
+                    for v in (ox, oy):
+                        j = self._sentence_of(v)
+                        mine = None if j is None else self._against(j, name, moderated, inverse=True).get(v)
+                        ends.append(own(mine) if mine else str(v) if j is None else "%s:%s" % (name, v))
+                    p = point("doc?|%s|%s|%s" % (g, ends[0], ends[1]), "document", it["where"], {"key": "", "text": None}, others=lambda other: None)
+                    told(p, name, it, [{"t": "doc", "group": g, "a": view["names"].get(ox, ox), "b": view["names"].get(oy, oy)}])
+
+        for p in points:
+            rest = p.pop("_rest")
+            for name in self.names:
+                if name not in p["readings"]:
+                    p["readings"][name] = rest(name)
+            p["readings"] = {name: p["readings"][name] for name in self.names}
+        return {"points": points, "texts": {name: views[name]["text"] for name in self.names}}
+
+    def briefing(self, i, moderated):
+        """What a model is given to adjudicate sentence i: {"annotations": the draft and every
+        annotator's annotation, "points": the points, numbered as `points` lists them}."""
+        res = self.points(i, moderated)
+        M, _ = moderated(int(i))
+        one = lambda title, graph, doc: "### %s\n\n```\n%s\n```\n\nDocument level:\n\n```\n%s\n```" % (title, graph or "(none)", doc or "(none)")  # noqa: E731
+        parts = [one("The draft (the merged version as it is now)", M.graph, M.doc)]
+        parts += [one("Annotator %s" % name, res["texts"][name]["graph"], res["texts"][name]["document"]) for name in self.names]
+        parts.append("(Each annotator's variables are renamed to the draft's wherever the two nodes correspond.)")
+        lines = []
+        for k, p in enumerate(res["points"]):
+            said = lambda r: "(has no such place)" if r is None else r["text"] or "nothing"  # noqa: E731
+            lines.append("%d. %s — %s: the draft has %s; %s" % (k + 1, p["kind"], p["where"] or "the sentence", said(p["current"]),
+                                                               "; ".join("%s has %s" % (name, said(p["readings"][name])) for name in self.names)))
+        return {"annotations": "\n\n".join(parts), "points": "\n".join(lines) or "(no point: the annotators all have what the draft has)"}
 
     def summary(self):
         """The whole comparison, for the page: the annotators, for each pair its scores over the
         document, and for each sentence whether everybody has the same and each pair's F."""
-        pairs = []
-        for (a, b), p in self.pairs.items():
-            per = [p.scores(i) for i in range(self.n)]
-            pairs.append({"a": a, "b": b, **p.total, "same": sum(1 for s in per if s["same"]),
-                          "sentences": [{"f": s["f"], "same": s["same"]} for s in per]})
+        pairs = [{"a": a, "b": b, **p.total, "same": sum(p.sames), "sentences": [{"f": f, "same": s} for f, s in zip(p.sent, p.sames)]}
+                 for (a, b), p in self.pairs.items()]
         first = self.sents[self.names[0]]
         return {"names": self.names, "count": self.n, "pairs": pairs,
-                "sentences": [{"text": " ".join(first[i].words), "same": all(p.same(i) for p in self.pairs.values()),
+                "sentences": [{"text": " ".join(first[i].words), "same": all(p.sames[i] for p in self.pairs.values()),
                                "has": {name: bool(self.sents[name][i].graph.startswith("(")) for name in self.names}}
                               for i in range(self.n)]}
 
-    def sentence(self, i, a, b):
-        """Sentence i as a and b annotated it, side by side."""
-        i = int(i)
-        p = self.pair(a, b)
-        graph_b, doc_b = p.renamed(i)
-        A = self.sents[a][i]
-        return {"index": i, "a": {"name": a, "graph": A.graph, "document": A.doc},
-                "b": {"name": b, "graph": graph_b, "document": doc_b},
-                "scores": p.scores(i), "differences": p.differences(i)}
-
     def block(self, i, name, chosen):
-        """Sentence i as `name` annotated it, to be put into the document being moderated, where
-        sentence k is `chosen[k]`'s: a document-level relation with a node of another sentence
-        names that node as its annotator did, and is left out when that annotator has no such node."""
+        """Sentence i as `name` annotated it, to be put into the draft, where sentence k is
+        `chosen[k]`'s: a document-level relation with a node of another sentence names that node
+        as its annotator did, and is left out when that annotator has no such node."""
         i = int(i)
         S = self.sents[name][i]
         relations, dropped = [], []
@@ -582,13 +705,3 @@ class Comparison:
         """Whether `name`'s annotation of sentence k has a document-level relation with a node of sentence i."""
         return any(VAR.match(v) and int(VAR.match(v).group(1)) - 1 == int(i)
                    for _, x, _, y in self.sents[name][int(k)].relations for v in (x, y))
-
-    def prompt(self, i, a, b):
-        """What compare_annotations is given about sentence i: the two annotations, and the list of
-        places where they differ."""
-        s = self.sentence(i, a, b)
-        one = lambda x, label: "### Annotation %s\n\n```\n%s\n```\n\nDocument level:\n\n```\n%s\n```" % (label, x["graph"] or "(none)", x["document"] or "(none)")  # noqa: E731
-        diffs = ["%d. %s — %s: A has %s; B has %s" % (k + 1, d["kind"], d["where"] or "the sentence", d["a"] or "nothing", d["b"] or "nothing")
-                 for k, d in enumerate(s["differences"])]
-        return {"annotations": one(s["a"], "A") + "\n\n" + one(s["b"], "B") + "\n\n(B's variables are renamed to A's where the two nodes correspond.)",
-                "differences": "\n".join(diffs) or "(none found by comparing the triples)"}

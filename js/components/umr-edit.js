@@ -1,23 +1,31 @@
 /**
- * Expert mode: a graph changed where it is shown, and its words marked in the text.
+ * A sentence's UMR changed where it is shown, and its words marked in the text: what a person does
+ * to a graph by hand, in the expert mode and on the merged version of the Adjudicate mode.
  *
  *   sentenceLine      a sentence written token by token, so that a node's words can be marked in it
  *   light, lightWords the words marked (of nodes, or of given places), in whichever sentences are on screen
  *   editableUmr       a graph's penman text with every concept, relation label and attribute value
  *                     clickable; pointing at a concept or a variable marks its words
+ *   umrText, docText  a graph's and a document-level annotation's text as they are written, to
+ *                     read (nothing to click), with the same pieces told apart
  *   editConcept, editSpan, editAttr, editRole   the same changes, from the drawing
  *   pickPlace         which of the places a repeated word is written a node is aligned to: a person
  *                     says (this is also how words nobody chose are confirmed)
+ *
+ * `decorate(span, anchor)` is told every piece of a text as it is made, for whoever shows the text
+ * to colour it: {t: 'node', var} (a variable, a concept), {t: 'edge', a, b, role} (a relation's
+ * label), {t: 'attr', var, attr} (an attribute's name and value), {t: 'doc', group, a, b} (a
+ * document-level relation).
  *
  * Every change goes the way the chat's changes go (changeGraph: user_panel global_change applied),
  * so the steps underneath and the document-level relations follow.
  */
 
-import { h, toast } from '../../infra/dom.js';
-import { S } from '../../state/session.js';
-import { applyPanel } from '../../state/panel.js';
-import { t } from '../../i18n/index.js';
-import { CHANGE } from './state.js';
+import { h, toast } from '../infra/dom.js';
+import { S } from '../state/session.js';
+import { applyPanel, CHANGE } from '../state/panel.js';
+import { t } from '../i18n/index.js';
+import './edit-strings.js';
 
 /** The roles a relation usually has, offered when its label is changed (any other can be typed). */
 const ROLES = ['ARG0', 'ARG1', 'ARG2', 'ARG3', 'ARG4', 'ARG5', 'actor', 'undergoer', 'theme', 'experiencer', 'stimulus', 'recipient', 'affectee',
@@ -264,22 +272,29 @@ function editConceptInText(g, v, ev, span) {
 }
 
 /**
- * A sentence's graph as its penman text, with what can be changed made clickable: a concept
- * (editConceptInText), a relation's label, an attribute's value. Pointing at a concept or a
- * variable marks its words in the text. The text itself is as the file has it.
+ * A penman text taken apart into what it is written with, each piece handed to `on` as it is met
+ * (and to `decorate`, with its anchor); the text between the pieces stays as it is written.
+ *
+ *   on.variable(span, var)               a variable, where its node is written or named again
+ *   on.concept(span, var)                a node's concept
+ *   on.edge(span, {src, role, tgt})      a relation's label
+ *   on.attr(role span, value span, {var, role, value})   an attribute
  */
-export function editableUmr(g) {
-  const i = g.index - 1;
-  const text = g.penman || '';
-  const byVar = new Map(g.nodes.map((n) => [n.var, n]));
+function penmanParts(text, on = {}, decorate = null) {
   const parts = [];
   const stack = [];             // the variables of the nodes being read, outermost first
   let waiting = null;           // a relation's label whose node comes next: (span, role)
   let at = 0;
-  const lit = (span, v) => {
-    span.addEventListener('mouseenter', () => lightWords(byVar.get(v)));
-    span.addEventListener('mouseleave', () => lightWords(pinned));
+  const known = new Set([...text.matchAll(/\(\s*([^\s()/]+)\s*\//g)].map((m) => m[1]));
+  const variable = (v) => {
+    const span = h('span', { class: 'fx-var', text: v });
+    on.variable?.(span, v);
+    decorate?.(span, { t: 'node', var: v, part: 'var' });
     return span;
+  };
+  const edge = (span, e) => {
+    on.edge?.(span, e);
+    decorate?.(span, { t: 'edge', a: e.src, b: e.tgt, role: e.role });
   };
   // "(var / concept", ":role" with the constant or variable after it when there is one, ")"
   const TOKEN = /\(\s*([^\s()/]+)(\s*\/\s*)([^\s()]+)|:([^\s()]+)(\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)?|\)/g;
@@ -292,33 +307,82 @@ export function editableUmr(g) {
     } else if (m[1] !== undefined) {
       const v = m[1];
       if (waiting) {            // the relation that leads here
-        const edge = { src: stack[stack.length - 1], role: waiting.role, tgt: v };
-        waiting.span.addEventListener('click', (ev) => editRole(i, edge, ev));
+        edge(waiting.span, { src: stack[stack.length - 1], role: waiting.role, tgt: v });
         waiting = null;
       }
       stack.push(v);
-      const concept = h('span', { class: `fx-concept${byVar.get(v)?.auto ? ' auto' : ''}`, 'data-var': v, text: m[3] });
-      concept.addEventListener('click', (ev) => editConceptInText(g, v, ev, concept));
-      parts.push('(', lit(h('span', { class: 'fx-var', text: v }), v), m[2], lit(concept, v));
+      const concept = h('span', { class: 'fx-concept', 'data-var': v, text: m[3] });
+      on.concept?.(concept, v);
+      decorate?.(concept, { t: 'node', var: v, part: 'concept' });
+      parts.push('(', variable(v), m[2], concept);
     } else {
       const src = stack[stack.length - 1];
       const role = h('span', { class: 'fx-role', text: `:${m[4]}` });
       parts.push(role, m[5]);
       if (m[6] === undefined) {
         waiting = { span: role, role: m[4] };       // its node is written next
-      } else if (byVar.has(m[6])) {                 // a node written elsewhere, named again
-        const edge = { src, role: m[4], tgt: m[6] };
-        role.addEventListener('click', (ev) => editRole(i, edge, ev));
-        parts.push(lit(h('span', { class: 'fx-var', text: m[6] }), m[6]));
+      } else if (known.has(m[6])) {                 // a node written elsewhere, named again
+        edge(role, { src, role: m[4], tgt: m[6] });
+        parts.push(variable(m[6]));
       } else {                                      // a constant: an attribute of the node
-        const attr = { var: src, role: m[4], value: m[6] };
         const value = h('span', { class: 'fx-value', text: m[6] });
-        value.addEventListener('click', (ev) => editAttr(i, attr, ev));
         role.classList.add('fx-attr');
+        on.attr?.(role, value, { var: src, role: m[4], value: m[6] });
+        for (const span of [role, value]) decorate?.(span, { t: 'attr', var: src, attr: m[4] });
         parts.push(value);
       }
     }
   }
   parts.push(text.slice(at));
+  return parts;
+}
+
+/**
+ * A sentence's graph as its penman text, with what can be changed made clickable: a concept
+ * (editConceptInText), a relation's label, an attribute's value. Pointing at a concept or a
+ * variable marks its words in the text. The text itself is as the file has it.
+ */
+export function editableUmr(g, { decorate = null } = {}) {
+  const i = g.index - 1;
+  const byVar = new Map(g.nodes.map((n) => [n.var, n]));
+  const lit = (span, v) => {
+    span.addEventListener('mouseenter', () => lightWords(byVar.get(v)));
+    span.addEventListener('mouseleave', () => lightWords(pinned));
+  };
+  return penmanParts(g.penman || '', {
+    variable: lit,
+    concept: (span, v) => {
+      if (byVar.get(v)?.auto) span.classList.add('auto');
+      span.addEventListener('click', (ev) => editConceptInText(g, v, ev, span));
+      lit(span, v);
+    },
+    edge: (span, e) => span.addEventListener('click', (ev) => editRole(i, e, ev)),
+    attr: (role, value, attr) => value.addEventListener('click', (ev) => editAttr(i, attr, ev)),
+  }, decorate);
+}
+
+/** A graph's penman text to read: the same pieces, none of them to click. */
+export function umrText(text, { decorate = null } = {}) {
+  return penmanParts(text || '', {}, decorate);
+}
+
+/**
+ * A document-level annotation as it is written, each relation `(a :label b)` a piece of its own
+ * (handed to `decorate` with the group it is under).
+ */
+export function docText(text, { decorate = null } = {}) {
+  const src = text || '';
+  const parts = [];
+  let at = 0;
+  let group = '';
+  for (const m of src.matchAll(/:(temporal|modal|coref)\s*\(|\(\s*([^\s()]+)\s+:(\S+)\s+([^\s()]+)\s*\)/g)) {
+    if (m[1]) { group = m[1]; continue; }
+    parts.push(src.slice(at, m.index));
+    at = m.index + m[0].length;
+    const span = h('span', { class: 'fx-triple', text: m[0] });
+    decorate?.(span, { t: 'doc', group, a: m[2], b: m[4], rel: m[3] });
+    parts.push(span);
+  }
+  parts.push(src.slice(at));
   return parts;
 }

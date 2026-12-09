@@ -96,9 +96,11 @@ through `scripts/local_bridge.py`.
 
 - `iaa.py` compares several people's annotation of the same document (Adjudicate mode): for every two
   of them AnCast++ (vendor/ancast, with numpy from Pyodide) scores the document and pairs the nodes
-  of each sentence, which gives the scores, the
-  list of differences, one annotation's text with the other's variable names, and the renaming of
-  cross-sentence relations when a sentence is taken from one annotator into the merged document.
+  of each sentence. The merged version (the open document) is paired with every annotator the same
+  way, which gives the **points**: every place where the annotators do not all have what the merged
+  version has, with each annotator's reading, the changes that give the merged version that
+  reading, and where it is written in each text; and the renaming of cross-sentence relations when
+  a sentence is taken from one annotator into the merged document.
 
 ## resources/
 

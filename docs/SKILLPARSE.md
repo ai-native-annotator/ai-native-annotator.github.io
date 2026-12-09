@@ -51,11 +51,12 @@
 | `js/components/graph-panel.js` · `graph-view.js` | 一句的图：词、SVG、文档级关系；把图画成 SVG |
 | `js/components/penman-view.js` | 把一步的输出写成 Penman（`<node: …>` / `<outside: …>`）；document 一步的节点编号写成 full span 和概念，`docNodes` 列出它能指的节点 |
 | `js/components/relations.js` · `change-line.js` | 文档级关系的查看和修改；一条改动写成一行 |
+| `js/components/umr-edit.js` · `change-chat.js` | 改一句的图，专家模式和审定模式共用：`umr-edit.js` 就地改（UMR 文本和图上的概念、关系、属性、对齐；句子里标词；`umrText` / `docText` 只读地写出同样的片段，每个片段交给 `decorate(span, anchor)` 供上色）；`change-chat.js` 是「改图」对话（`createChat({total, go})`：提出、预览、勾选、应用） |
 | `js/components/dialogs.js` · `github-ui.js` | 设置、导入、导出、询问是否恢复暂存；GitHub 菜单（打开仓库里的文件、提交标注） |
 | `js/components/layout.js` · `timer.js` · `md.js` | 四栏折叠；计时；skill.md 的 Markdown 渲染 |
 | `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（阶段、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
-| `js/modes/expert/` | 专家模式：`index.js`（列表、对话、一句的视图）、`state.js`（两次绘制之间记着的东西）、`edit.js`（就地改：UMR 文本和图上的概念、关系、属性、对齐；句子里标词）、`tools.js`（这一句的工具调用和人自己查）、`document.js`（全文视图）、`strings.js` |
-| `js/modes/moderate/` | 审定模式：`index.js`（列表和总的绘制）、`state.js`（界面状态、存在浏览器里的 session）、`work.js`（合并版本：按蓝本放进去、换蓝本、数还有几处）、`setup.js`（找标注、开始）、`sentence.js`（一句：蓝本、对方的修改、三种决定）、`merge.js`（合并）、`strings.js` |
+| `js/modes/expert/` | 专家模式：`index.js`（列表、一句的视图）、`state.js`（两次绘制之间记着的东西）、`tools.js`（这一句的工具调用和人自己查）、`document.js`（全文视图）、`strings.js`；就地改和对话在 `components/`（`umr-edit.js`、`change-chat.js`） |
+| `js/modes/moderate/` | 审定模式：`index.js`（左边的列表和总的绘制）、`state.js`（界面状态、存在浏览器里的 session、一个分歧点的合并方式 `modeOf`）、`work.js`（合并稿：按蓝本放进去、换蓝本、数分歧点、记决定 `decide`、模型审定 `adjudicate` / `adjudicateAll`）、`setup.js`（从仓库找标注或从本机选文件、开始）、`sentence.js`（一句的分栏：每位标注者一栏、建议标注）、`points.js`（分歧点的解释）、`marks.js`（把分歧点画在各栏的文本上）、`document.js`（最终文档）、`merge.js`（合并）、`strings.js` |
 | `js/modes/apprentice/` | 学徒模式：`index.js` 和 `strings.js` |
 
 **Python 和数据（`data/skillparse/`）**
@@ -459,7 +460,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 | `skillparse` · `work` | `<流程>\|<文档>` | 暂存的工作（上面的快照） |
 | `skillparse` · `imports` | `<文档>` | 导入过的文档 |
 | `skillparse-kept` · `kept` | `files:<流程>` | 改过的 skill 文件，每次保存一个版本 |
-| `skillparse-kept` · `kept` | `moderation:<文档>` | 审定：取下来的每位标注者的整份标注、每句的决定、模型的看法 |
+| `skillparse-kept` · `kept` | `moderation:<文档>` | 审定：取下来的每位标注者的整份标注、每个分歧点的决定、模型对每句的总评 |
 
 `kept` 里的值页面随时要读，所以启动时读进内存（`loadKept()`），改的时候写回去。早先这两样存在 localStorage（`skillparse_files:<流程>`、`skillparse_moderation`），每次重画都要整个读出来解析一遍，而且迟早把 5 MB 占满（满了以后写不进去，也不报错）；页面启动时把它们搬到 IndexedDB，搬好后从 localStorage 删掉。
 
@@ -570,7 +571,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 4. 文档级关系：`graph(i).doc` 的每一条带两端的词（`a_text`、`b_text`）和 `origin`（哪一步的第几条）。有 `origin` 的可以改：`change_doc_relation(i, origin, relation)`（`relation` 为空 = 删）、`add_doc_relation(i, group, source, relation, target)`（两端是变量或常量，`doc_nodes(i)` 给出可选的节点和它们的词）；都是改那一步的输出（`set_output`）。由事件的 modstr 写出的那条没有 `origin`，在图里改。
 5. 右边的对话只有一个，总是 `global_change`（`scope: document`）：输入是每一句的原文、token、图和对齐，加上人正在看的句号（`index`）；skill.md 里写明评论只说这一句时只改这一句、说全文时各句都改。每条改动带 `sentence`，先 `preview_changes` 画在那一句上，点改动上的句号跳过去看。应用时按句调 `apply_changes(i, changes, name)`。输入里每句还带着它的文档级标注；改动除了改句子图的那几种，还有三种改文档级关系的（`add_doc_relation`、`delete_doc_relation`、`set_doc_relation`：`group`、`source`、`relation`、`target`，两端可以是任何句子的变量或常量），不经过 `apply_change` 规则，由桥接直接做（`_doc_change`），跨句的记到靠后的那一句。
 5. 图上直接改（`graph-view.js` 的 `onConcept`、`onEdge`）：点概念 = `rename_node`，点对着的字 = `set_span`（`3-4`，超出句子会被拒绝），点属性的值 = `set_attribute`（清空 = 删），点关系标签 = `delete_relation` + `add_relation`，也走 `apply_changes`，所以步骤重拆、文档级关系跟着走都和对话改图一样。
-   UMR 文本里也一样（`modes/expert/edit.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。
+   UMR 文本里也一样（`components/umr-edit.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。
 6. 「值得先看的地方」（`sentence_flags(i)`，列表里的数量是 `flag_counts()`）：整篇生成时模型在每句的 `doubts` 里写下最没把握的地方（`{var, note}`，存在那一句 generate 阶段的 `umr_generate` 步骤上）；另外按规则查：PropBank 里没有的义项（`no-frame`）、框架里没有的编号角色（`role`）、没有 aspect 的事件、没有时间关系的事件、没对着任何字的节点、还没展开的占位，以及转换和载入时报的问题。都是按现在的图现算的，改好了就消失。
 6. 「重新生成这句」= 这一句 generate 阶段的 `umr_generate` 步骤带提示重跑、`convert`、确认（`regenerateSentence`）。「确认，下一句」只是翻到下一句并记下看过（`skillparse_reviewed`）。
 7. 全文视图（`document.js`，`ui.view === 'document'`）：上面是全文（`sentenceLine`：每句一行，token 各一个 span，`data-s` 是句号、`data-k` 是 token 号），下面是 `documentRelations(graphs)`（`components/relations.js`）：每一句 `graph(i).doc` 里 temporal 和 coref 两组的关系合在一起，改标签和删除同单句一样；新关系的两端可以是全文任何节点，`add_doc_relation` 的 `i` 取两端里靠后的那一句（它的文档步骤才能指前面句子的节点）。加关系的表单开着时，点文章里的词把那个词上的节点交给正在选的一端（`offer`）。再下面是每句的 `editableUmr`，折叠着，点开才生成。标词都走 `edit.js` 的 `light([{s, lo, hi}])`：关系行、UMR 里的概念和变量标文章里的词；文章里的词反过来标它参与的关系行。
@@ -583,19 +584,25 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 
 **审定（`modes/moderate/`，`services/github.js`，`components/github-ui.js`，`bridge/iaa.py`）**
 
-多人标注同一个文件，审定全程用 git。浏览器直接调 `api.github.com`，token 和别的 key 一起存在 `localStorage`（`annotator_secrets.github`），不经过任何服务器。
+两位以上的人标注同一个文件，合成一个版本。标注来自 GitHub 仓库（全程用 git：浏览器直接调 `api.github.com`，token 和别的 key 一起存在 `localStorage`（`annotator_secrets.github`），不经过任何服务器），或者来自本机的几个 `.umr` 文件（`setup.js` 的 `localBlock`，`session.src` 是 `null`）。
 
 0. **审定人找标注**：填仓库，可选文件名关键词。`annotationGroups(repo, keyword)` 按被标注的**文件**分组，不管在哪个分支：打开的 pull request（本工具开的看正文里的标记；手工开的看它改了哪些 `.umr`；用它的目标分支命名，目标是默认分支时用提交者的名字），加上各分支（最多 40 个，不含默认分支、`annotate/`、`adjudicate/`）上和默认分支不一样的 `.umr`。界面按文件列出，每份一个勾；合并总是进默认分支。同一个人往不同分支提交时，各用各的头分支（`annotate/<login>/<目标分支>/<文件>`）。
 1. **标注者**（`components/github-ui.js`）：`openFromGitHub()` 列出仓库某分支上的 `.txt` / `.umr`（git trees），取下来 `importDocument()`，并记下它的来源（`docSource(id)`：`{owner, repo, base, path}`，存在 `skillparse_github_docs`）。`submitAnnotation(src, text)`：有写权限就在原仓库、否则先 fork，在分支 `annotate/<login>/<文件>` 上写 `umrPath(path)`（`a.txt` → `a.umr`），向 `base` 开 pull request；这个分支已有打开的 pull request 时只更新文件。pull request 正文里带一行 `<!-- skillparse-annotation path="…" -->`，审定人靠它找（手工开的 pull request 按它改动的文件找）。
-2. **比较**（`bridge/iaa.py`，`Session.iaa_open(annotations)`）：用 AnCast++（`vendor/ancast-0.1.1`，MIT，原样打包；它要 numpy，页面第一次比较前用 `loadPackages(['numpy'])` 让 Pyodide 取）。每两位标注者建一个 `DocumentMatch`（默认参数），每一句建 AnCast 的 `Sentence` 和 `MatchResolution`（锚定相似的概念、沿邻居传播来配对节点），和 `ancast -s doc` 走同样的步骤，所以数值一样：句级（带标签关系的 F，微平均）、modal、temporal、coref（后两项按闭包）和综合 F；每句另有它自己的 `lbd_fscore`。不用爬山的 Smatch。由它的节点配对（`match_list01`）得到**差别清单**（`Pair.differences`：只有一边有的节点、概念不同、属性不同、关系标签不同、对齐不同、只有一边有的关系、文档级关系只有一边有或标签不同）和「把 B 的变量改成 A 的名字」的文本（`Pair.renamed`，并排对照用）。文档级关系的两端按全文的配对换成同一套名字再比。
-3. **合并版本是一篇普通文档**（`<文件>.moderated`），开始时整篇是蓝本那一份：每一句 `iaa_take(i, name, chosen, keep)`，那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 generate 阶段，照常转换成两个阶段的步骤。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量按配对换成那一句所取标注里的变量，对不上的不带过来。session 里 `taken[i] = {from, agreed, mark, edited}` 记着每句的蓝本，`base` 是默认蓝本。换一句的蓝本 = 再 `iaa_take` 一次并清掉这一句的决定（`work.js` 的 `take`，有决定时先问）；换全文的蓝本只动还没处理过的句子（`setBase`）。
-   **对方的修改**（`iaa.py` 的 `changes`，`Session.iaa_changes(i, other)`）：不是拿两份原文比，而是拿**合并版本现在的这一句**（`_moderated`：`graph(i, auto_align=False)`，自动找到的对齐不算它自己的）和对方的这一句用 AnCast 配对（`pairing`，按句缓存在 `Comparison.kept`），把每处差别写成改蓝本的操作：`rename_node`、`set_attribute`、`set_span`、`delete_relation` / `add_relation`、`delete_node`、对方多出来的一组节点（`add_node` 一串，新节点先叫 `new-<对方的变量>`，再补属性和关系）、文档级的 `add / delete / set_doc_relation`（`(author :<强度> 事件)` 写成 `set_attribute modstr`）。做不了的（根不同、对方的节点在蓝本里没有对应、读不了的图）给 `why`，没有操作。所以接受一条就是 `apply_changes`，接受之后它自然不再是差别；手动改过的句子也按现在的样子比。把对方的全部修改都接受，合并版本这一句就和对方的一样（`test_bridge.py` 的 `Comparison`）。
-   每处差别有 `key`（种类 + 蓝本的变量 + 两边各是什么）：「不接受」记 `closed[i][key] = 'refused'`，「用自己的话」应用后记 `'own'`。审定人自己的改动（用自己的话，或到专家模式手动改）新造成的差别也记成 `'own'`：`known[i]` 记着上次看这一句时有哪些 key 和这一句的文本，文本变了而又不是因为接受了对方的修改，新出现的 key 就是审定人自己定的（`iaa_keys`）。`iaa_pending(bases, closed)` 数每句还剩几处，全是 0 才能合并。
-4. **模型的看法**：`user_panel` 的 `compare_annotations`（`panel_start(name, i, pair=[a, b])`，输入里的 `annotations`、`differences` 来自 `iaa.CURRENT.prompt`），回答 `differences`（每处 `{about, a, b, prefer: A | B | either | neither, why}`）和 `summary`。只显示，不改任何东西。
-5. **手动改**：切到专家模式改这一句。审定界面记着每句放进来时的文本（`taken[i].mark`），再看到时不一样了就标成「之后改过」；这时新出现的差别算审定人自己定的（见 3）。「用自己的话」走专家模式对话的同一个 `global_change`：评论里先写明是哪一处、蓝本是什么、对方是什么，再接审定人的话。
-6. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、每句的蓝本、保留蓝本和自己定的各几处），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。
-7. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、合并前都会先调；没有写权限或仓库是空的就报错说明）。
-8. 取下来的标注、每句的决定、模型的看法存在 IndexedDB（`moderation:<文档名>`，见第 10 节）；刷新后 `iaa_open` 重新比较一次，合并版本的步骤照常从暂存恢复。
+2. **比较**（`bridge/iaa.py`，`Session.iaa_open(annotations)`）：用 AnCast++（`vendor/ancast-0.1.1`，MIT，原样打包；它要 numpy，页面第一次比较前用 `loadPackages(['numpy'])` 让 Pyodide 取）。每两位标注者建一个 `DocumentMatch`（默认参数），每一句建 AnCast 的 `Sentence` 和 `MatchResolution`（锚定相似的概念、沿邻居传播来配对节点），和 `ancast -s doc` 走同样的步骤，所以数值一样：句级（带标签关系的 F，微平均）、modal、temporal、coref（后两项按闭包）和综合 F；每句另有它自己的 `lbd_fscore`。不用爬山的 Smatch。配对只有一处实现（`_match` / `pairing`），标注者之间和「合并稿对标注者」都用它。
+3. **合并稿是一篇普通文档**（`<文件>.moderated`），开始时整篇是蓝本那一份：每一句 `iaa_take(i, name, chosen, keep)`，那位标注者这一句的图、对齐、文档级标注经 `distribute_generated(..., any_order=True)` 放进 generate 阶段，照常转换成两个阶段的步骤。`chosen` 是其余各句取自谁：这一句的文档级关系里指向别句节点的变量按配对换成那一句所取标注里的变量，对不上的不带过来。session 里 `taken[i] = {from, agreed}` 记着每句的蓝本，`base` 是默认蓝本。整句换成另一位的 = 再 `iaa_take` 一次并清掉这一句的决定（`work.js` 的 `take`，有决定时先问）；换全文的蓝本只动还没处理过的句子（`setBase`）。
+4. **分歧点**（`Comparison.points(i, moderated)`，`Session.iaa_points(i)`；全文的概览 `iaa_overview()` 不带改动）：拿**合并稿现在的这一句**（`moderated_of(engine)`：`graph(i, auto_align=False)`，自动找到的对齐不算它自己的）和**每一位**标注者的这一句配对（按句缓存；合并稿这一句还和某位的原样相同时直接用标注者之间已有的配对，不再算一遍），标注者们不都和合并稿一样的每一处是一个分歧点：
+   - `id`：从标注者自己的文件来命名（第一位有这一处的标注者 + 他的变量，如 `concept|ann:s1d`、`edge|ann:s1l|ann:s1a`、`doc|temporal|ann:s1l|ann:s1d`、`node|ben:s1h`、`top`），所以合并稿怎么改，同一处还是同一个 id；
+   - `kind`、`where`：是什么（节点、概念、属性、对齐、关系、关系标签、根、文档级关系及其标签）、在哪（给人读的）；
+   - `current`：合并稿现在是什么（`{key, text}`）；`readings[标注者]`：每位是什么，`key` 相同就是同一种读法，`null` 是这位没有这个位置（关系两端有一个节点他没有）；
+   - `take[标注者]`：把合并稿改成这位的读法要做的改动（`rename_node`、`set_attribute`、`set_span`、`delete_relation` / `add_relation`、`delete_node`、多出来的一组节点 `add_node` 一串、文档级的 `add / delete / set_doc_relation`；`(author :<强度> 事件)` 写成 `set_attribute modstr`），和合并稿一样的读法没有改动；做不了的在 `why[标注者]` 里写原因；
+   - `marks`：这一处在合并稿的文本里（`""`）和每位标注者的文本里写在哪（`{t: node, var}` · `{t: attr, var, attr}` · `{t: edge, a, b}` · `{t: doc, group, a, b}`），页面据此上色（`marks.js` 的 `marker`：`umr-edit.js` 写文本时把每个片段交给 `decorate`，写完 `paint()`）。
+   取某位的读法就是 `apply_changes(global_change, i, take[那位])`，改完再问一次，这一处的 `current` 就是他的读法了（`test_bridge.py` 的 `Comparison`）。
+5. **模型审定**（`user_panel` 的 `adjudicate`，`skills/shared/adjudicate/skill.md`，角色 `adjudicate`：默认用最强的模型，审定模式下顶栏的「模型」选的就是它）：输入里的 `annotations`（合并稿和每位的标注）和 `points`（编好号的分歧点，每条写着合并稿和每位各是什么）来自 `Comparison.briefing`。回答 `decisions`：每个分歧点 `{point: 编号, take: 某位标注者的名字 | "new" | "either" | "unsure", why, changes（只有 new 才有）}`，和 `summary`。`work.js` 的 `ask(i)`：把编号对回分歧点的 id，按**回答时**合并稿的样子取改动（取某位的用 `take[那位]`，`new` 用模型给的），一次 `applyPanel` 应用，再问一次分歧点，逐点记下决定（`decide`）。`adjudicateAll` 把还没审过、有待定的句子排队，同时跑几句（`settings().concurrency`；模型调用本来就过 `withSlot`）。
+6. **决定和合并方式**（`state.js`）：`decisions[i][id] = {take, why, by: model | person, model, result, failed}`，`result` 是定下来时合并稿在这一处的 `key`；合并稿现在不是这个了，这条决定就不再算数（之后又被改过）。合并方式 `modeOf(point, 算数的决定)` 只看读法的分布和决定：合并稿的读法占多数是 `majority`，比别的读法少是 `minority`，没有多数（投票的不到三位，或者打平）是 `pick`；`take` 是 `either` 的是 `either`；合并稿的读法谁都不是：模型另写的是 `new`，人改的是 `human`；没有决定、`unsure`、或者改动没做成（`failed`）是 `open`。七种方式各一种颜色（CSS 变量 `--m-<mode>`）。人的决定：卡片上「取这个」「就按现在的」（`take: 'keep'`）；手动改或在对话里改出来的不经过 `decide`，由 `noteOwnChanges` 认出来：`keys[i]` 记着上次看到的每个分歧点的 `key`，变了而又没有对应的决定，就记成 `{take: 'own', by: 'person'}`。
+7. **改**：建议标注一栏就是合并稿，用的是专家模式的那几个函数（`components/umr-edit.js` 的 `editableUmr`、图上的 `editConcept` 等、`relationsBlock(g, {edit: true})`）和同一个对话（`components/change-chat.js`，`global_change`）；对话提出的改动经 `S.preview` 用颜色画在建议标注上。
+8. **合并**（`mergeModerated`）：新分支 `adjudicate/<文件>-<时间>` 写入导出的 `.umr`，开 pull request（正文：比较了哪几份、一致性表、各种合并方式各有多少处、合并稿和每位标注者一致的各有几处、模型定的和人定的各几处），squash 合并进 `base`；再给每位标注者的 pull request 留言并关闭。合并不了（分支保护）时 pull request 留着，界面给出链接。所有分歧点都定了才能合并（`merge.js` 的 `unsettled`）。从本机文件导入的在合并时填仓库、分支、路径。
+9. `base` 分支仓库里没有时，`ensureBranch(src, base)` 从默认分支建一个（提交、合并前都会先调；没有写权限或仓库是空的就报错说明）。
+10. 取下来的标注、每个分歧点的决定、模型对每句的总评存在 IndexedDB（`moderation:<文档名>`，见第 10 节）；刷新后 `iaa_open` 重新比较一次，合并稿的步骤照常从暂存恢复。
 
 ## 15. 网站更新之后页面起不来（`boot-check.js`）
 
@@ -609,7 +616,7 @@ GitHub Pages 允许浏览器把每个脚本缓存 10 分钟。网站刚更新时
 | `npm run test:browser -- skillparse-test.js` | 整个流程：启动、确认关卡、提示重跑、Penman、图、修改与 AI 反思、导出、英文流程、Anthropic key、运行动画、刷新后恢复 |
 | `npm run test:browser -- boot-recover-test.js` | 浏览器手里还是旧脚本时（新旧混用，模块图连不上），页面自己把脚本重新取一遍再刷新，然后正常启动 |
 | `npm run test:browser -- modes-test.js` | 专家模式（自动整篇生成、关系归到靠后的句子、按词显示和修改文档级关系、改本句、改全文并跳转、重新生成、下一句）和学徒模式（一步一步、讲解、手改、提示重跑、换句、进文档级） |
-| `npm run test:browser -- github-test.js` | GitHub 流程（GitHub 是脚本里的替身）：填 token、打开仓库里的文件、提交成 pull request（有写权限直接开分支，没有就 fork；再提交是更新）；审定模式找到两份标注、用 AnCast++ 算一致性、一致的句子直接采用、有差别的并排显示并列出差别、模型讲差别；取某一份、换另一份、到专家模式手改；合并进主分支并关闭各自的 pull request；刷新后进度还在 |
+| `npm run test:browser -- github-test.js` | GitHub 流程（GitHub 是脚本里的替身）：填 token、打开仓库里的文件、提交成 pull request（有写权限直接开分支，没有就 fork；再提交是更新）；审定模式找到两份标注、用 AnCast++ 算一致性、一致的句子直接采用；有分歧的句子分栏并排、分歧点逐个解释并在各栏着色、模型逐点审定并把结果写进建议标注；人取另一种读法、手动改、在对话里改、整句换成另一位的、换蓝本、其余保持现状；最终文档；合并进主分支并关闭各自的 pull request；刷新后进度还在；从本机导入三份标注（从多数、从少数） |
 | `npm run test:browser -- skillparse-fullrun-test.js` | 导入、所有句子逐步跑完两个阶段、导出、文本导入、载入已有标注（按词转按字、重跑载入的步骤、按字文件原样载入）、刷新后文档还在 |
 
 浏览器测试里的模型都是 `docs/verification/_skillparse-mocks.js` 里的替身，不需要 key。Pyodide 仍要从 CDN 下载。

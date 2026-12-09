@@ -17,6 +17,9 @@ export function panelTitle(e) {
   return tt || e?.name || '';
 }
 
+/** The skill a graph is changed with, by hand and in the chat (registry user_panel): it is given the whole document. */
+export const CHANGE = 'global_change';
+
 export const panelKey = (i = S.item) => `${S.skillset}|${S.doc}|${i}`;
 
 /**
@@ -24,17 +27,17 @@ export const panelKey = (i = S.item) => `${S.skillset}|${S.doc}|${i}`;
  * its prompt from the registry entry's input; its tools (call_skill among them) go back to the
  * bridge. Returns the bridge's result ({output, preview, prompt, tool_calls}).
  */
-export async function runPanel(name, i, comment, { pair } = {}) {
+export async function runPanel(name, i, comment = '') {
   return guarded(async (signal) => {
-    const r = await askPanel(name, i, signal, { comment, pair });
+    const r = await askPanel(name, i, signal, { comment });
     status('');
     return r;
   });
 }
 
 /** One user_panel model skill, asked to the end (its tools and one retry included). */
-export async function askPanel(name, i, signal, { comment = '', upto, onTool, pair } = {}) {
-  let r = await py('panel_start', { name, i, comment, ...(upto === undefined ? {} : { upto }), ...(pair ? { pair } : {}) });
+export async function askPanel(name, i, signal, { comment = '', upto, onTool } = {}) {
+  let r = await py('panel_start', { name, i, comment, ...(upto === undefined ? {} : { upto }) });
   while (r.need === 'llm') {
     const role = settings().roles[r.role] ? r.role : 'haiku';
     const model = modelFor(role);
