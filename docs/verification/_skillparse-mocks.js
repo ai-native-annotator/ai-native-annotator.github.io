@@ -122,7 +122,31 @@ module.exports = function mocks() {
       summary: first ? '两份标注有一处差别，建议从 A 开始。' : '两份标注一样。' };
   }
 
+  /**
+   * user_panel adjudicate (moderate mode): every numbered place of the stage is decided. Concepts
+   * and attributes are taken from the first other annotator; document-level places keep the
+   * current version; a place about a node says neither is right.
+   */
+  function adjudicated(input) {
+    const stage = /stage: (\w+)\)/.exec(input)?.[1] || '';
+    const places = [...(input.split('### The places to decide')[1] || '').matchAll(/\n(\d+)\. \[([\w-]+)\][^\n]*\n\s+- current: [^\n]*\n\s+- ([^:\n]+):/g)];
+    calls.adjudicated = [...(calls.adjudicated || []), { stage, n: places.length, input }];
+    return { decisions: places.map((m) => ({ n: Number(m[1]), why: `测试：${stage}`,
+      ...(stage === 'document' ? { choice: 'current' } : stage === 'nodes' ? { choice: 'neither', should_be: '另一个节点' } : { choice: m[3].split(',')[0].trim() }) })),
+      summary: `${stage}: ${places.length}` };
+  }
+
+  /** user_panel adjudicate_review: the first round points out one place; a later round has nothing to add. */
+  function reviewed(input) {
+    calls.reviewed = [...(calls.reviewed || []), input];
+    const first = /this is the first round/.test(input);
+    const v = /\((s\d+\w+) \//.exec(input.split('### The adjudicated annotation')[1] || '')?.[1] || 's1x';
+    return { points: first ? [{ about: v, issue: '测试：这里的 aspect 可能不对。', suggestion: 'state' }] : [], summary: first ? '有一处可能不对。' : '没有新的问题。' };
+  }
+
   function emitFor(schema, input = '') {
+    if (schema.properties?.decisions) return adjudicated(input);
+    if (schema.properties?.points) return reviewed(input);
     if (schema.properties?.sentences) return generatedDoc(input);
     if (schema.properties?.differences) return compared(input);
     if (input.includes("### The person's comment") && /### Sentence \d+[\s\S]*Alignment:/.test(input)) return globalChange(input);

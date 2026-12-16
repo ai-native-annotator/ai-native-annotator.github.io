@@ -61,7 +61,7 @@ async function put(i, name) {
   const s = session();
   const r = await py('iaa_take', { i, name, chosen: chosen(s), keep: edited(s).filter((k) => k !== i) });
   if (r.errors.length) throw new Error(r.errors.map((e) => `#${e.index} ${e.error}`).join('; '));
-  update((x) => { x.taken[i] = { from: name, agreed: ui.summary.sentences[i].same }; if (x.closed) delete x.closed[i]; if (x.known) delete x.known[i]; });
+  update((x) => { x.taken[i] = { from: name, agreed: ui.summary.sentences[i].same }; if (x.closed) delete x.closed[i]; if (x.known) delete x.known[i]; for (const k of ['log', 'notes', 'points', 'reviews']) if (x[k]) delete x[k][i]; });
   return r;
 }
 

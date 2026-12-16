@@ -303,7 +303,7 @@ def changes(M, B, m, back, effective, label, other_label):
     out = []
 
     def add(kind, at, where, base, other, ops, why=None):
-        out.append({"key": " | ".join(str(x) for x in (kind,) + tuple(at) + (base, other)), "kind": kind, "where": where,
+        out.append({"key": " | ".join(str(x) for x in (kind,) + tuple(at) + (base, other)), "kind": kind, "at": list(at), "where": where,
                     "base": base, "other": other, "changes": [] if why else ops, "why": why})
 
     for S, mine in ((M, True), (B, False)):
@@ -577,6 +577,72 @@ class Comparison:
                 relations.append((g, ends[0], r, ends[1]))
         return {"index": i + 1, "graph": S.graph, "alignment": {v: list(a) for v, a in S.align.items()},
                 "document": doc_text(i + 1, relations), "dropped": dropped}
+
+    # -- adjudication by a model, in stages (moderate mode): what it is asked at each stage
+
+    STAGES = (("concept", ("concept",)), ("nodes", ("node",)), ("attributes", ("attribute", "alignment")),
+              ("relations", ("role", "relation")), ("document", ("document", "document-label")))
+
+    def questions(self, i, stage, base, moderated, closed=()):
+        """What a model adjudicating sentence i is asked at one stage: the places of that stage's
+        kinds where an annotator other than `base` differs from the document being moderated,
+        that a change can decide and that nobody has decided yet (`closed`: their keys).
+
+          concept     nodes the annotators all have (AnCast pairs them) under different concepts
+          nodes       nodes not all of them have: only the current version's, or only another's
+          attributes  attributes and alignments of nodes they all have
+          relations   relations between nodes they all have that not all of them have, or label differently
+          document    document-level relations (temporal, modal, coref), by the same pairing of the
+                      nodes over the whole document
+
+        One question is one place: {"id", "kind", "where", "current", "options": [{"who": the
+        annotators who have it, "value", "keys", "changes"}]}; annotators who have the same there
+        are one option. Returns {"questions", "candidates": the current version and each other
+        annotator's own annotation of the sentence (and, for the document stage, the other
+        sentences its relations reach), "text": the questions as the model reads them}."""
+        i = int(i)
+        kinds = dict(self.STAGES)[stage]
+        closed = set(closed or ())
+        others = [n for n in self.names if n != base]
+        seen = {n: self.against(i, n, moderated) for n in others}
+        groups, order = {}, []
+        for name in others:
+            for it in seen[name]["items"]:
+                if it["kind"] not in kinds or not it["changes"] or it["key"] in closed:
+                    continue
+                # one place: a node, a pair of nodes, the ends of a document-level relation; a node
+                # only some have is a place of its own
+                gid = it["key"] if it["kind"] == "node" else " | ".join([it["kind"].replace("-label", "")] + [str(x) for x in it["at"]]
+                                                                         + ([str(it["base"] or it["other"]).split(" ")[0]] if it["kind"] == "attribute" else []))
+                if gid not in groups:
+                    groups[gid] = {"id": gid, "kind": it["kind"], "where": it["where"], "current": it["base"], "options": []}
+                    order.append(gid)
+                same = next((o for o in groups[gid]["options"] if o["value"] == it["other"] and o["changes"] == it["changes"]), None)
+                if same:
+                    same["who"].append(name)
+                    same["keys"].append(it["key"])
+                else:
+                    groups[gid]["options"].append({"who": [name], "value": it["other"], "keys": [it["key"]], "changes": it["changes"]})
+        questions = [groups[g] for g in order]
+        lines = []
+        for k, q in enumerate(questions, 1):
+            lines.append("%d. [%s] %s" % (k, q["kind"], q["where"] or "the sentence"))
+            lines.append("   - current: %s" % (q["current"] if q["current"] is not None else "(nothing there)"))
+            for o in q["options"]:
+                lines.append("   - %s: %s" % (", ".join(o["who"]), o["value"] if o["value"] is not None else "(nothing there)"))
+        M = moderated(i)[0]
+        block = lambda title, graph, doc: "### %s\n\n```\n%s\n```\n\nDocument level:\n\n```\n%s\n```" % (title, graph or "(none)", doc or "(none)")  # noqa: E731
+        parts = [block("Current version (it started as %s's)" % base, M.graph, M.doc)]
+        parts += [block("%s's annotation" % n, seen[n]["text"]["graph"], seen[n]["text"]["document"]) for n in others]
+        if stage == "document":
+            # the other sentences these relations reach, as the current version has them
+            reach = sorted({int(m.group(1)) - 1 for q in questions for o in q["options"] for c in o["changes"]
+                            for v in (c.get("source"), c.get("target"), c.get("var")) for m in [VAR.match(str(v or ""))] if m} - {i})
+            for j in reach:
+                if 0 <= j < self.n:
+                    Mj = moderated(j)[0]
+                    parts.append("### Sentence %d (current version): %s\n\n```\n%s\n```" % (j + 1, " ".join(Mj.words), Mj.graph or "(none)"))
+        return {"questions": questions, "candidates": "\n\n".join(parts), "text": "\n".join(lines) or "(nothing to decide)"}
 
     def mentions(self, k, name, i):
         """Whether `name`'s annotation of sentence k has a document-level relation with a node of sentence i."""

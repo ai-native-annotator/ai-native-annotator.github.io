@@ -323,6 +323,39 @@ user_panel:
       differences: list[dict]   # 每处 {about, a, b, prefer: A | B | either | neither, why}
       summary: str
 
+  adjudicate:                   # 审定模式：模型分阶段审定一句（概念 → 多出来的节点 → 属性 → 关系 → 文档级），每个阶段一次，逐处在几份标注之间选
+    title: {zh: 模型审定, en: Adjudicate by model}
+    kind: agent
+    path: adjudicate
+    role: generate              # 用顶栏在 wave 1 / 专家模式选的那个模型（强的那个）
+    scope: document
+    input:
+      sentence: str
+      tokens: str
+      stage: str                # 这一次定的是哪一类：concept / nodes / attributes / relations / document
+      candidates: str           # 现在的版本，和其他每位标注者自己的标注（节点已按配对换成现在版本的变量名）
+      questions: str            # 要定的地方，编了号：现在是什么，各位标注者是什么
+      lang: str
+    emit:
+      decisions: list[dict]     # 每处 {n, choice: current | 标注者名字 | neither, why[, should_be]}
+      summary: str
+
+  adjudicate_review:            # 审定模式：一句定完之后再审一遍，指出最多三处可能还错的地方（几份标注可能一起错）；可以审多轮
+    title: {zh: 审定后复查, en: Review after adjudication}
+    kind: agent
+    path: adjudicate_review
+    role: generate
+    scope: document
+    input:
+      sentence: str
+      tokens: str
+      adjudicated: str          # 定下来的这一句：句级图、对齐、文档级标注
+      earlier: str              # 前几轮已经提过的地方
+      lang: str
+    emit:
+      points: list[dict]        # 最多三处 {about, issue, suggestion}
+      summary: str
+
   apply_change:                 # 规则（apply_change/apply_change.py）：把勾选的改动用到这一句的图上；网页再把新图拆回步骤（到 stop 为止）
     title: {zh: 执行改动, en: Apply the changes}
     kind: rule

@@ -23,6 +23,7 @@ import { setMode } from '../../state/modes.js';
 import { t } from '../../i18n/index.js';
 import { ui, session, update, SCORES, COMPARE, CHANGE, pct, total, hash, resultText, baseOf, othersOf, otherOf, closedOf, ordered, differing, pendingAt } from './state.js';
 import { take } from './work.js';
+import { adjudicate, reviewAgain, dismiss } from './adjudicate.js';
 
 const busy = () => Boolean(ui.busy) || S.running > 0 || ui.asking !== null || Boolean(ui.hint?.busy);
 const again = () => { ui.drawn = ''; render(); };
@@ -133,6 +134,7 @@ function ownBox(i, it, other, hint) {
 function changeItem(s, i, it, other) {
   const how = closedOf(s, i)[it.key];
   const hint = ui.hint?.i === i && ui.hint.key === it.key ? ui.hint : null;
+  const note = s.notes?.[i]?.[it.key];
   const side = (x) => h('span', { class: x === null || x === undefined ? 'note' : '', text: x ?? t('moNothing') });
   return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': it.kind },
     h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }),
@@ -141,7 +143,8 @@ function changeItem(s, i, it, other) {
     it.changes.length ? h('div', { class: 'change-list md-ops' }, it.changes.map((c) => h('div', { class: 'change-op note', text: changeLine(c) }))) : null,
     it.why ? h('div', { class: 'warn md-why', text: t('moByHand', { why: it.why }) }) : null,
     it.problem && !how ? h('div', { class: 'warn md-why', text: t('fxCannot', { why: it.problem }) }) : null,
-    how ? h('div', { class: 'row' }, h('span', { class: 'md-how', text: t(how === 'own' ? 'moOwn' : 'moRefused') }),
+    note && !how ? h('div', { class: 'warn md-why md-model-note', text: t(note.how === 'failed' ? 'moModelFailed' : 'moModelNeither', { why: note.why, should: note.should || '–' }) }) : null,
+    how ? h('div', { class: 'row' }, h('span', { class: 'md-how', text: t(how === 'own' ? 'moOwn' : how === 'model' ? 'moByModel' : 'moRefused') }),
       h('button', { class: 'btn sm link md-reopen', text: t('moReopen'), onclick: () => reopen(i, it.key) }))
       : h('div', { class: 'row md-acts' },
         h('button', { class: 'btn sm primary md-accept', disabled: busy() || !it.changes.length, text: t('moAccept', { who: other }), onclick: () => accept(i, [it]) }),
@@ -160,6 +163,7 @@ function changesBlock(s, i, d, other) {
     h('div', { class: 'row md-changes-head' },
       h('h4', { class: 'fx-h', text: t('moChanges', { who: other, n: open.length }) }),
       h('span', { class: 'spacer' }),
+      open.some((x) => x.changes.length) ? h('button', { class: 'btn sm primary md-auto', disabled: busy(), title: t('moAutoTitle'), text: t('moAuto'), onclick: () => adjudicate([i]) }) : null,
       open.length > 1 ? h('button', { class: 'btn sm md-accept-all', disabled: busy() || !taking.length, text: t('moAcceptAll', { n: taking.length }), onclick: () => accept(i, taking) }) : null,
       open.length > 1 ? h('button', { class: 'btn sm md-refuse-all', disabled: busy(), text: t('moRefuseAll'), onclick: () => refuse(i, open) }) : null),
     open.length ? h('ul', { class: 'md-change-list' }, open.map((it) => changeItem(s, i, it, other)))
@@ -197,6 +201,40 @@ function otherColumn(s, i, d, other) {
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn sm md-use', disabled: busy() || !ui.summary.sentences[i].has[other], title: t('moUseTitle'), text: t('moUse', { who: other }), onclick: () => take(i, other) })),
     h('pre', { class: 'code md-text', text: `${d.text.graph}\n\n${d.text.document}` }));
+}
+
+// ------------------------------------------------------------------ what a model adjudicating decided, and what it still doubts
+
+/** The model's decisions for the sentence, stage by stage: what the place had, what was chosen, and why. */
+function decisions(s, i) {
+  const log = s.log?.[i] || [];
+  if (!log.length) return null;
+  const chosen = (e) => (e.how === 'taken' ? `${e.choice}: ${e.options.find((o) => o.who.includes(e.choice))?.value ?? t('moNothing')}`
+    : e.how === 'kept' ? `${t('moKept')}: ${e.current ?? t('moNothing')}` : t(`moHow.${e.how}`));
+  return h('details', { class: 'md-log', open: log.length < 6 }, h('summary', { text: t('moLog', { n: log.length, model: log[log.length - 1].model || '' }) }),
+    h('table', { class: 'legend md-table' }, h('thead', {}, h('tr', {}, [t('moLogStage'), t('moLogWhere'), t('moLogOptions'), t('moLogChoice'), t('moLogWhy')].map((x) => h('th', { text: x })))),
+      h('tbody', {}, log.map((e) => h('tr', { class: `md-log-${e.how}` },
+        h('td', { class: 'note', text: t(`moStage.${e.stage}`) }), h('td', { text: e.where || t(`moKind.${e.kind}`) }),
+        h('td', { class: 'note', text: [`${t('moCurrent')}: ${e.current ?? t('moNothing')}`, ...e.options.map((o) => `${o.who.join(', ')}: ${o.value ?? t('moNothing')}`)].join(' · ') }),
+        h('td', { class: 'md-log-choice', text: chosen(e) }), h('td', { class: 'note', text: `${e.why}${e.should ? ` → ${e.should}` : ''}` }))))));
+}
+
+/** What the reviews of the adjudicated sentence pointed out: a few places that may still be wrong. */
+function reviewPoints(s, i) {
+  const points = s.points?.[i] || [];
+  const rounds = s.reviews?.[i] || 0;
+  if (!rounds && !(s.log?.[i] || []).length) return null;
+  const open = points.filter((p) => !p.dismissed).length;
+  return h('section', { class: 'md-review' },
+    h('div', { class: 'row' }, h('h4', { class: 'fx-h', text: t('moReview', { n: open, rounds }) }), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm md-review-again', disabled: busy(), text: t('moReviewAgain'), onclick: () => reviewAgain(i) })),
+    points.length ? h('ul', { class: 'md-change-list' }, points.map((p, k) => h('li', { class: `md-point${p.dismissed ? ' closed' : ''}` },
+      h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t('moRound', { n: p.round }) }), h('span', { class: 'md-where', text: p.about }), h('span', { text: p.issue })),
+      p.suggestion ? h('div', { class: 'note', text: t('moSuggest', { s: p.suggestion }) }) : null,
+      p.dismissed ? h('span', { class: 'md-how', text: t('moLooked') })
+        : h('div', { class: 'row md-acts' }, h('button', { class: 'btn sm md-dismiss', text: t('moDismiss'), onclick: () => dismiss(i, k) }),
+          h('button', { class: 'btn sm md-edit', text: t('moEdit'), onclick: () => { toast(t('moBack')); setMode('expert'); } })))))
+      : h('div', { class: 'md-same md-done', text: t(rounds ? 'moReviewClean' : 'moReviewNone') }));
 }
 
 // ------------------------------------------------------------------ what a model says about the differences
@@ -321,6 +359,8 @@ export async function drawMain(el) {
     h('div', { class: info.same ? 'md-same' : 'note', text: info.same ? t('moAllSame') : !f || f.f === null ? t('moNoGraph') : t('moDiffer', { f: pct(f.f) }) }),
     info.same ? null : h('div', { class: 'md-cols' }, baseColumn(now, i, g, pv, other, open.length), otherColumn(now, i, d, other)),
     info.same ? null : changesBlock(now, i, d, other),
+    info.same ? null : decisions(now, i),
+    info.same ? null : reviewPoints(now, i),
     info.same || !d.items.length ? null : remarks(now, i, unsettled),
     result(now, i, g, info.same ? 0 : open.length),
     h('div', { class: 'row md-nav' }, h('button', { class: 'btn', disabled: i === 0, text: t('moPrev'), onclick: () => selectItem(i - 1) }),

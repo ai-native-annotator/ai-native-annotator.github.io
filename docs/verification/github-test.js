@@ -352,7 +352,43 @@ function fakeGitHub() {
   await settled();
   check('the base of the document is chosen on the left: a sentence nothing was decided in starts again from it',
     /\(s2x \/ 它-01/.test(await merged2()) && /:same-event/.test(await merged2()) && (await changeRows()).length === 2);
-  await page.click('.md-edit');
+  // ---- a model adjudicates the sentence, stage by stage, and reviews it
+  console.log('\n   a model adjudicates');
+  const before = (calls.adjudicated || []).length;
+  await page.click('.md-auto');
+  await page.waitForSelector('.md-review .md-point', { timeout: 120000 });
+  await settled();
+  const stages = (calls.adjudicated || []).slice(before).map((c) => `${c.stage}:${c.n}`).join(' ');
+  check('a model decides the sentence in stages, one call a stage, only the stages that have something to decide: first the concepts, last the document level',
+    stages === 'concept:1 document:1', stages);
+  const asked1 = (calls.adjudicated || [])[before]?.input || '';
+  check('it is given the current version, the other annotator\'s own annotation, and the places with what each has',
+    /### Current version \(it started as alice's\)[\s\S]*### bob's annotation[\s\S]*1\. \[concept\][^\n]*\n\s+- current: 它-01\n\s+- bob: 它们-01/.test(asked1), asked1.slice(-400));
+  const logRows = await page.$$eval('.md-log tbody tr', (r) => r.map((x) => [...x.querySelectorAll('td')].map((c) => c.textContent).join(' | ')));
+  check('what it took from the other annotator is in the merged version, what it kept stays; each decision is listed with its reason',
+    /\(s2x \/ 它们-01/.test(await merged2()) && /:same-event/.test(await merged2()) && logRows.length === 2
+      && /^① 概念 \|.*\| bob: 它们-01 \| 测试：concept$/.test(logRows[0]) && /^⑤ 文档级关系 \|.*\| 保留现在的: :same-event \| 测试：document$/.test(logRows[1]), logRows.join(' ## '));
+  check('nothing is left to decide: the place it kept is closed as decided by the model, and merging is offered',
+    (await changeRows()).length === 0 && /模型定的/.test(await page.textContent('.md-change.closed')) && !(await page.evaluate(() => document.querySelector('.md-merge').disabled)));
+  check('then it read the sentence once more and pointed out a place that may still be wrong; the list of sentences marks it',
+    (calls.reviewed || []).length >= 1 && /测试：这里的 aspect 可能不对/.test(await page.textContent('.md-review .md-point')) && /建议：state/.test(await page.textContent('.md-review .md-point'))
+      && !!(await page.$('.md-list .md-flag')), await page.textContent('.md-review'));
+  await page.click('.md-review-again');
+  await page.waitForFunction(() => /已审 2 轮/.test(document.querySelector('.md-review')?.textContent || ''), null, { timeout: 60000 });
+  check('it can be reviewed again: a later round is told what was pointed out before, and adds only what is new',
+    /round 1: s2x: 测试/.test(calls.reviewed[calls.reviewed.length - 1]) && (await page.$$eval('.md-review .md-point', (e) => e.length)) === 1);
+  await page.click('.md-review .md-dismiss');
+  await page.waitForFunction(() => !document.querySelector('.md-list .md-flag'));
+  check('a place the moderator looked at is put aside', /看过了/.test(await page.textContent('.md-review .md-point.closed')));
+  // (the sentence starts again from alice for what follows: what was decided in it goes)
+  for (const who of ['bob', 'alice']) {
+    page.once('dialog', (d) => d.accept());
+    await page.click('.md-other .md-use');
+    await page.waitForFunction((w) => document.querySelector('.md-base .md-who')?.textContent === w && document.querySelectorAll('.md-change:not(.closed)').length === 2, who, { timeout: 60000 });
+    await settled();
+  }
+  check('with another base the sentence starts over: the model\'s decisions and its review go with the rest', !(await page.$('.md-log')) && !(await page.$('.md-review .md-point')));
+  await page.click('.md-result .md-edit');
   await settled();
   await page.waitForSelector('.fx-graph > summary');
   if (!(await page.evaluate(() => document.querySelector('.fx-graph').open))) await page.click('.fx-graph > summary');

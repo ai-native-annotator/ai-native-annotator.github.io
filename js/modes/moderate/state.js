@@ -32,6 +32,10 @@ export const ui = {
  *   known       {sentence: {mark, keys}}: the differences the sentence had when it was last looked
  *               at, and what the sentence was then: a difference that appears after the moderator
  *               changed the sentence themselves is their decision, not one to make
+ *   log         {sentence: [{stage, id, kind, where, current, options, choice, how, why, should, model, at}]}:
+ *               what a model adjudicating decided, place by place (adjudicate.js)
+ *   notes       {sentence: {key: {how, why, should}}}: what the model said of a place it left open
+ *   points      {sentence: [{round, about, issue, suggestion, dismissed}]}: what its reviews pointed out
  *   against     the other annotator shown, when there are more than two
  *   remarks     what a model said about a sentence's differences
  *   merged      the pull request the merged version went into

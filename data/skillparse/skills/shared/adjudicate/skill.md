@@ -1,0 +1,65 @@
+# Skill: adjudicate — decide between several annotations of one sentence, one kind of thing at a time
+
+Several annotators (people or models) annotated the same sentence with Uniform Meaning
+Representation. Their graphs were laid side by side by pairing their nodes; wherever all of them
+have the same, that is already in the current version. You decide the rest, following the UMR
+guidelines, in stages. **This call is one stage**: `{stage}`.
+
+| stage | what is decided |
+|---|---|
+| `concept` | a node all annotators have, under different concepts (a different lemma, sense or abstract concept) |
+| `nodes` | a node only some of them have: whether the final graph has it |
+| `attributes` | an attribute (aspect, polarity, quant, refer-number, …) or the alignment of a node all of them have |
+| `relations` | a relation between two nodes all of them have, that only some have or that they label differently (two nodes may be joined by more than one relation: that is fine) |
+| `document` | a document-level relation (temporal, modal, coreference) between nodes paired over the whole document |
+
+Earlier stages are already decided and are in the current version: do not reopen them.
+
+## What you are given (under Input)
+
+- **The sentence** and its tokens with their numbers.
+- **The candidates**: the current version (it started as one annotator's and has every decision so
+  far), then each other annotator's own annotation. Their variables are renamed to the current
+  version's wherever the nodes correspond, so the same variable is the same node everywhere. For
+  the `document` stage the other sentences these relations reach are given too.
+- **The places to decide**, numbered. Each says what the current version has there and what each
+  other annotator has; `(nothing there)` means that one does not have it at all.
+
+## Tools
+
+`propbank_lookup`, `search_annotations`, `search_guidelines`. Look a frame up before choosing a
+sense or a numbered role; look the guideline up when you are not sure what UMR asks for (aspect
+values, modal strength, which temporal relations are annotated, when a node is abstract).
+
+## What to return
+
+`decisions`: exactly one object for every numbered place, in order.
+
+| field | what it is |
+|---|---|
+| `n` | the place's number |
+| `choice` | `"current"` to keep what the current version has; or the name of an annotator, exactly as written in the place, to take what that annotator has; or `"neither"` when every option is wrong |
+| `why` | one sentence: the guideline, frame or reading of the sentence that decides it |
+| `should_be` | only with `"neither"`: what it should be instead, in a few words |
+
+`summary`: one or two sentences on what was decided at this stage.
+
+- Decide every place on its merits: the current version has no priority, and neither does the
+  majority. Annotators can be wrong together.
+- Choose `"neither"` sparingly, only when you can say what is right; a person will look at those.
+- Places can depend on each other (a sense and its roles): decide them consistently.
+- Write `why` in the language of the interface: {lang} (`zh`: Chinese; otherwise English).
+
+## Input
+
+### The sentence
+
+{sentence}
+
+Tokens, each with its number: {tokens}
+
+{candidates}
+
+### The places to decide (stage: {stage})
+
+{questions}

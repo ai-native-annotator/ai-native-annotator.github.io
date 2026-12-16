@@ -42,7 +42,7 @@ SKILLSETS = {
 # step, and the kept one is thrown away before it runs. A method belongs here only if it changes
 # nothing a graph is made from: when in doubt, leave it out (it is then merely slower).
 READS = frozenset((
-    "boot", "docs", "read_file", "iaa_open", "iaa_changes", "iaa_keys", "iaa_pending",
+    "boot", "docs", "read_file", "iaa_open", "iaa_changes", "iaa_keys", "iaa_pending", "iaa_questions",
     "describe", "items", "episode", "node", "next_step",
     "graph", "render", "export", "training", "snapshot",
     "sentence_flags", "flag_counts", "sentence_tools", "tool_result", "tool_specs", "doc_nodes", "preview_changes",
@@ -146,6 +146,13 @@ class Session:
             if other != base:
                 keys += [it["key"] for it in cmp_.against(int(i), other, moderated)["items"] if it["key"] not in keys]
         return keys
+
+    def iaa_questions(self, i, stage, base, closed=None):
+        """What a model adjudicating sentence i is asked at one stage (iaa.Comparison.questions)."""
+        try:
+            return self._iaa().questions(int(i), str(stage), str(base), self._moderated(), closed or ())
+        except (ValueError, KeyError) as e:
+            raise StepError(str(e))
 
     def iaa_pending(self, bases, closed=None):
         """How many differences are left to decide in each sentence. bases: {sentence index: the

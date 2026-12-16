@@ -24,6 +24,7 @@ import { reopenComparison, setBase, countPending } from './work.js';
 import { setup } from './setup.js';
 import { drawMain } from './sentence.js';
 import { mergeDialog, unsettled } from './merge.js';
+import { adjudicate } from './adjudicate.js';
 import './strings.js';
 
 function drawList(el) {
@@ -40,6 +41,9 @@ function drawList(el) {
         title: left?.length ? t('moMergeLeft', { n: left.length, list: left.slice(0, 12).map((i) => i + 1).join(', ') }) : '',
         text: t('moMerge', { base: s.src.base }), onclick: mergeDialog })),
     h('label', { class: 'md-base-pick' }, h('span', { text: t('moBase') }), base),
+    left?.length ? h('button', { class: 'btn sm md-auto-all', disabled: Boolean(ui.busy) || S.running > 0, title: t('moAutoTitle'),
+      text: t('moAutoAll', { n: left.length }), onclick: () => adjudicate(left) }) : null,
+    ui.busy ? h('div', { class: 'loading md-busy' }, h('span', { class: 'spinner sm' }), ui.busy) : null,
     s.merged ? h('div', { class: 'md-merged' }, h('a', { href: s.merged.url, target: '_blank', rel: 'noopener', text: t('moMerged', { n: s.merged.number }) })) : null,
     h('ol', { class: 'fx-sentences' }, ui.summary.sentences.map((x, i) => {
       const n = x.same ? 0 : pendingAt(i);
@@ -49,6 +53,7 @@ function drawList(el) {
         h('span', { class: 'fx-dot', text: x.same ? '✓' : n === 0 ? '●' : '○' }),
         h('span', { class: 'fx-num', text: i + 1 }), h('span', { class: 'fx-text', text: x.text }),
         x.same ? null : h('span', { class: 'md-f', title: t('moSentF'), text: pct(f) }),
+        (s.points?.[i] || []).some((p) => !p.dismissed) ? h('span', { class: 'md-flag', title: t('moReviewFlag'), text: '⚑' }) : null,
         x.same ? null : n ? h('span', { class: 'md-left-n', title: t('moLeft', { n }), text: String(n) })
           : h('span', { class: 'md-by', text: s.taken[i]?.edited ? `${baseOf(s, i)}✎` : baseOf(s, i) }));
     })),
@@ -88,7 +93,7 @@ function draw() {
     ui.drawn = '';
   }
   drawList(el.querySelector('.md-list'));
-  const sig = JSON.stringify([S.doc, S.item, S.graphStamp, S.running > 0, ui.busy, ui.asking, s.against, Object.keys(s.remarks).length, s.taken[S.item], s.closed?.[S.item],
+  const sig = JSON.stringify([S.doc, S.item, S.graphStamp, S.running > 0, ui.busy, ui.asking, s.against, Object.keys(s.remarks).length, s.taken[S.item], s.closed?.[S.item], s.log?.[S.item]?.length, s.points?.[S.item],
     ui.hint && [ui.hint.i, ui.hint.key, ui.hint.busy, Boolean(ui.hint.proposal), ui.hint.err], ui.pending?.list, getLang()]);
   if (sig !== ui.drawn || !el.querySelector('.md-main').childNodes.length) {
     ui.drawn = sig;

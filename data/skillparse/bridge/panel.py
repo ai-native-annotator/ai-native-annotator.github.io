@@ -66,7 +66,7 @@ class Panel:
             body = body or "(its code says nothing about what it does)"
         return (head + body)[:30000]
 
-    def panel_values(self, i, comment="", upto=None, keys=None, pair=None):
+    def panel_values(self, i, comment="", upto=None, keys=None, pair=None, given=None):
         """The values a user_panel skill may take as input (its registry `input` picks them, `keys`):
         about sentence i (sentence, tokens, tree, variables, graph, index), about the whole
         document (document: every sentence with its tokens, graph and alignment), for generating
@@ -107,12 +107,20 @@ class Panel:
                 raise StepError("no annotations are being compared")
             compared = iaa.CURRENT.prompt(i, *pair)
             values.update(annotations=lambda: compared["annotations"], differences=lambda: compared["differences"])
+        # what the page worked out for this run and hands over as it is (moderate mode's
+        # adjudication: the stage, the candidates and the questions come from iaa_questions)
+        for k in self.GIVEN_VALUES:
+            if given and k in given:
+                values[k] = lambda k=k: str(given[k])
+            else:
+                values.setdefault(k, lambda: "(none)")
         return {k: v() for k, v in values.items() if keys is None or k in keys}
 
+    GIVEN_VALUES = ("stage", "candidates", "questions", "adjudicated", "earlier")
     PANEL_VALUES = ("sentence", "tokens", "index", "tree", "variables", "graph", "comment", "lang", "document",
-                    "before", "sentences", "sentence_skill", "annotations", "differences")
+                    "before", "sentences", "sentence_skill", "annotations", "differences") + GIVEN_VALUES
 
-    def panel_start(self, name, i, comment="", upto=None, pair=None):
+    def panel_start(self, name, i, comment="", upto=None, pair=None, given=None):
         """Run an agent skill of the right pane on sentence i (or, a skill that generates, on
         sentences i..upto): what the page must ask the model."""
         entry = self._panel(name)
@@ -127,7 +135,7 @@ class Panel:
                             % (name, ", ".join(missing), ", ".join(self.PANEL_VALUES)))
         if "sentences" in skill.input:
             self._tokenize(int(i), int(i) if upto is None else int(upto))
-        p = self._agent_prompt(skill, self.panel_values(i, comment, upto, keys=set(skill.input), pair=pair))
+        p = self._agent_prompt(skill, self.panel_values(i, comment, upto, keys=set(skill.input), pair=pair, given=given))
         self.panel_runs[(name, int(i))] = {"name": name, "i": int(i), "prompt": p, "tool_calls": [], "retried": False,
                                           "comment": str(comment or "").strip()}
         return self._panel_request(name, int(i))

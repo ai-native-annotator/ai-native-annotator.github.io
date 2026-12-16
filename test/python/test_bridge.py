@@ -578,6 +578,58 @@ class Comparison(unittest.TestCase):
         # the moderator leaves the other one as the base has it: nothing is left to decide
         self.assertEqual(call("iaa_pending", bases={"1": "ann"}, closed={"1": [label["key"]]}), [0, 0])
 
+    def test_a_model_is_asked_stage_by_stage_what_the_annotators_do_not_agree_on(self):
+        moderating("mod_stages")
+        asked = {st: call("iaa_questions", i=0, stage=st, base="ann") for st in ("concept", "nodes", "attributes", "relations", "document")}
+        kinds = {st: sorted({q["kind"] for q in a["questions"]}) for st, a in asked.items()}
+        self.assertEqual(kinds["concept"], ["concept"])
+        self.assertEqual(kinds["attributes"], ["alignment", "attribute"])
+        self.assertEqual(kinds["relations"], ["relation", "role"])
+        self.assertEqual(kinds["document"], ["document", "document-label"])
+        # a place says what the current version has and what each other annotator has, with the change that takes it
+        q = next(q for q in asked["concept"]["questions"] if q["current"] == "die-01")
+        self.assertEqual([(o["who"], o["value"], o["changes"]) for o in q["options"]],
+                         [(["ben"], "dead-01", [{"op": "rename_node", "var": "s1d", "concept": "dead-01"}])])
+        self.assertIn("- current: die-01\n   - ben: dead-01", asked["concept"]["text"])
+        # the model reads the current version and the other annotator's own annotation
+        self.assertIn("### Current version (it started as ann's)", asked["concept"]["candidates"])
+        self.assertIn("### ben's annotation", asked["concept"]["candidates"])
+        # a place somebody decided is not asked again
+        keys = [k for o in q["options"] for k in o["keys"]]
+        left = call("iaa_questions", i=0, stage="concept", base="ann", closed=keys)["questions"]
+        self.assertNotIn("die-01", [x["current"] for x in left])
+
+    def test_annotators_who_have_the_same_are_one_option_and_a_third_value_is_another(self):
+        cat = GOLD.replace("(s2t / thing)", "(s2t / event)")
+        dan = GOLD.replace("(s2t / thing)", "(s2t / fact)")
+        call("import_doc", name="mod_three", text=GOLD, fmt="umr", lang="en")
+        call("open", skillset="web-en", doc="mod_three")
+        call("iaa_open", annotations=[{"name": "ann", "text": GOLD}, {"name": "ben", "text": cat}, {"name": "cat", "text": cat},
+                                      {"name": "dan", "text": dan}])
+        for i in range(2):
+            call("iaa_take", i=i, name="ann", chosen={k: "ann" for k in range(i)})
+        qs = call("iaa_questions", i=1, stage="concept", base="ann")["questions"]
+        self.assertEqual(len(qs), 1)
+        self.assertEqual([(o["who"], o["value"]) for o in qs[0]["options"]], [(["ben", "cat"], "event"), (["dan"], "fact")])
+        # the document stage is given the other sentences its relations reach
+        other = GOLD.replace("(s1p :same-entity s2p)", "(s1p :subset-of s2p)")
+        call("iaa_open", annotations=[{"name": "ann", "text": GOLD}, {"name": "ben", "text": other}])
+        asked = call("iaa_questions", i=1, stage="document", base="ann")
+        self.assertEqual([q["kind"] for q in asked["questions"]], ["document-label"])
+        self.assertIn("### Sentence 1 (current version)", asked["candidates"])
+
+    def test_the_adjudication_skills_are_given_the_stage_the_candidates_and_the_places(self):
+        moderating("mod_prompt")
+        q = call("iaa_questions", i=0, stage="concept", base="ann")
+        r = call("panel_start", name="adjudicate", i=0, given={"stage": "concept", "candidates": q["candidates"], "questions": q["text"]})
+        self.assertEqual((r["need"], sorted(r["schema"]["properties"])), ("llm", ["decisions", "summary"]))
+        self.assertLessEqual({"search_guidelines", "propbank_lookup"}, {t["name"] for t in r["tools"]})
+        self.assertIn("### The places to decide (stage: concept)", r["input"])
+        self.assertIn("- current: die-01", r["input"])
+        r = call("panel_start", name="adjudicate_review", i=0, given={"adjudicated": call("graph", i=0)["text"], "earlier": "(this is the first round)"})
+        self.assertEqual(sorted(r["schema"]["properties"]), ["points", "summary"])
+        self.assertIn("# sentence level graph:", r["input"])
+
     def test_words_only_found_for_a_node_of_the_base_are_not_a_difference(self):
         # the file gives 海绵 no words; the page finds them when the sentence is put in
         text = ("#" * 80 + "\n# :: snt1\nIndex: 1 2 3 4 5 6\nWords: 它 们 吃 海 绵 。\n\n# sentence level graph:\n"

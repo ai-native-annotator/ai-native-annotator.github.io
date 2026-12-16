@@ -534,6 +534,15 @@ body[data-mode="moderate"] .focus[data-view="moderate-setup"], body[data-mode="m
 .md-closed > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .md-left-n { margin-left: 4px; font-size: 11px; color: var(--accent-ink); background: var(--hi); border-radius: 8px; padding: 0 6px; }
 .md-done { font-size: 13px; }
+/* a model adjudicating: what it decided, and the few places its review still doubts */
+.md-auto-all { margin: 0 10px 6px; } .md-busy { padding: 0 10px 6px; font-size: 12px; }
+.md-log > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.md-log-choice { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.md-log-neither .md-log-choice, .md-log-failed .md-log-choice, .md-log-unanswered .md-log-choice { color: var(--hi); }
+.md-review { display: grid; gap: 6px; } .md-review .spacer { flex: 1; } .md-review .fx-h { margin: 0; }
+.md-point { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); padding: 6px 8px; display: grid; gap: 4px; }
+.md-point.closed { border-left-color: var(--line); opacity: .7; }
+.md-flag { color: var(--accent); font-size: 11px; margin-left: 4px; }
 .md-f, .md-by { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; } .md-f + .md-by { margin-left: 4px; }
 .md-leave, .md-merged { padding: 6px 10px; font-size: 12px; }
 @media (max-width: 900px) { body[data-mode="moderate"] .focus { grid-template-columns: 1fr; } .md-cols { grid-template-columns: 1fr; } }

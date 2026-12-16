@@ -33,6 +33,11 @@ function mergeBody(s) {
   const own = how.filter((x) => x === 'own').length;
   if (refused) lines.push(`- differences left as the base has them: ${refused}`);
   if (own) lines.push(`- differences decided in the moderator's own words: ${own}`);
+  const log = Object.values(s.log || {}).flat();
+  const count = (how) => log.filter((e) => e.how === how).length;
+  if (log.length) lines.push(`- decided by a model (${[...new Set(log.map((e) => e.model).filter(Boolean))].join(', ') || 'model'}), stage by stage: ${count('taken')} taken from another annotator, ${count('kept')} kept, ${count('neither') + count('failed') + count('unanswered')} left to the moderator`);
+  const points = Object.values(s.points || {}).flat();
+  if (points.length) lines.push(`- places its reviews pointed out: ${points.length} (${points.filter((p) => p.dismissed).length} looked at and left)`);
   return lines.join('\n');
 }
 
