@@ -89,7 +89,7 @@ async function stage(i, name) {
 /** The sentence as it now is, read once more: at most three places that may still be wrong. */
 export async function review(i) {
   const s = session();
-  const earlier = (s.points?.[i] || []).map((p) => `- round ${p.round}: ${p.about}: ${p.issue}${p.dismissed ? ' (the moderator looked at it and left it)' : ''}`).join('\n');
+  const earlier = (s.points?.[i] || []).map((p) => `- round ${p.round}: ${p.about}: ${p.issue}${p.dismissed ? ' (the adjudicator looked at it and left it)' : ''}`).join('\n');
   const round = Math.max(0, ...(s.points?.[i] || []).map((p) => p.round), ...(s.reviews?.[i] ? [s.reviews[i]] : [])) + 1;
   progress(i, t('moStage.review', { n: round }));
   const g = await py('graph', { i });

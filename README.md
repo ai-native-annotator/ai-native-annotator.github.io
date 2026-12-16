@@ -59,7 +59,7 @@ Jev goes through OpenRouter; Haiku through the OpenRouter key or straight to the
 
 | Pane          | What it holds                                                                                                                                                                                      |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Context**   | the two waves (sentence, document), each wave's `for_each` items to pick from, and its context windows: one sentence, the five before it, or any `range`                                           |
+| **Context**   | the stages (generate, sentence, document), each stage's `for_each` items to pick from, and its context windows: one sentence, the five before it, or any `range`                                   |
 | **Skills**    | every skill, its kind (jev / rule), what the dispatcher starts after it, and its files (`.py`, `prompts.yaml`) to edit                                                                             |
 | **Generated** | top: the sentence's graph, drawn (click a box to reach the step that wrote it), and the selected step's output (as Penman and JSON), input, questions and answers; bottom: the steps, click to run |
 | **AI**        | reflection on the selected step                                                                                                                                                                    |
@@ -73,8 +73,8 @@ a file aligned by characters is loaded as it is. Annotation goes one step at a t
 `human提示：…`, or put in the state Jev sees for sent_type, and stays with the step), or **edit
 directly**. Only then can its sentence run the next step; nothing runs a sentence to the end by
 itself. **All sentences: next step** runs the next step of every sentence of
-the wave side by side, leaving alone any sentence whose step is not confirmed. There are two waves,
-sentence and document: re-entrancy has no wave of its own; when the `.umr` is written, nodes with
+the stage side by side, leaving alone any sentence whose step is not confirmed. There are three stages,
+generate (optional), sentence and document: re-entrancy has no stage of its own; when the `.umr` is written, nodes with
 the same span and the same concept are one node, and a participant written outside a piece is the
 node it names.
 While a model answers a step, the step is shown at work (its row spins, its sentence pulses, the
@@ -101,19 +101,19 @@ The feature list people see in the page (the **?** button) is
 [`data/skillparse/FEATURES.en.md`](data/skillparse/FEATURES.en.md) ·
 [`FEATURES.zh.md`](data/skillparse/FEATURES.zh.md).
 
-**Three ways to work** (the toolbar's Raw | Expert | Apprentice | Moderate; views of the same steps,
+**Three ways to work** (the toolbar's Raw | Expert | Apprentice | Adjudicate; views of the same steps,
 switched at any time). _Expert_: the whole document is generated, then corrected one sentence at
 a time, with the document-level relations written in words and a chat that changes this sentence
 or the whole document. _Apprentice_: one step at a time, each explained. _Raw_: the four panes
 above.
 
-**Several annotators, moderated with git** (GitHub ▾ and the Moderate mode; a GitHub token in
+**Several annotators, adjudicated with git** (GitHub ▾ and the Adjudicate mode; a GitHub token in
 Settings, kept in this browser). An annotator opens a `.txt` or `.umr` file of a repository,
 annotates it, and submits it as a pull request from a branch of their own (a fork without write
-access). The moderator's page finds the pull requests for the file, computes how much they agree
+access). The adjudicator's page finds the pull requests for the file, computes how much they agree
 (AnCast++: sentence graphs, modality, temporal relations, coreference), takes the sentences everybody agrees
 on, and shows the others side by side with their differences listed and, on request, explained by
-a model; the moderator takes one annotator's sentence or changes it by hand, and the result is
+a model; the adjudicator takes one annotator's sentence or changes it by hand, and the result is
 merged into the base branch through a pull request that records the comparison and the decisions.
 
 ## Keys and privacy
@@ -132,7 +132,7 @@ js/                the page, in layers: each folder imports only from the ones l
   services/          model calls (Anthropic, OpenAI, OpenRouter, Jev), GitHub, the edited skill files
   state/             the open document, running steps, the mode
   components/        what every mode shows: the graph, relations, dialogs, the timer
-  modes/             raw (the four panes), expert, apprentice, moderate
+  modes/             raw (the four panes), expert, apprentice, moderate (the Adjudicate mode)
   app.js             wires the toolbar and starts the page
 data/skillparse/   what the Python runs — see its README
   bridge/            the page's own Python, one module per job: runs a registry one step at a time,
@@ -181,15 +181,15 @@ Runner（`src/runner.py`、`src/skill_callable.py`）在浏览器里跑一个 re
 （discourse、predicate、np_phrase、special_entity、document）都是 `kind: agent`：skill.md 就是提示词，
 直接交给 Haiku，带 skill 的工具（propbank_lookup；本站的 search_annotations 搜金标数据，search_guidelines 搜 UMR 指南）。中文提示词是决策编排的 umr-zh-frag R42，
 英文是 umr-tree 种子。界面按 registry
-排：左边是上下文（选 wave：sentence 或 document；选每个 wave 的 for_each 项、调上下文窗口：一句话还是前五句），然后是
+排：左边是上下文（选阶段：generate、sentence 或 document；选每个阶段的 for_each 项、调上下文窗口：一句话还是前五句），然后是
 skill 栏，中间上面是生成内容（画出来的图；点图里的框跳到写它的那一步）、下面是点击运行的步骤，右边是 AI。每一步都能改，改法三种：(1) 直接改 skill；
 (2) 改生成内容，AI 自动找 skill 的问题；(3) 告诉 AI 哪里错了，由机器改。导出 `.umr` 时自动补齐 alignment。
 导入可选格式：`.txt`（每行一句，或自动分句）；`.umr` 文件重新标注（只抽出原文，忽略原来的标注）；或载入
 `.umr` 文件已有的标注：拆成流程本来会走的步骤，每一步都能重跑；按词对齐的转成按字对齐，按字对齐的照原样载入。
 标注一步一步来：每一步跑完有三个选择：正确（确认）；加提示重跑（在输入后面加上「human提示：…」，
 sent_type 则放进 Jev 看到的 state，以后重跑这一步也带着）；直接修改。之后这一句才能跑下一步，没有「运行到底」；
-「所有句子：下一步」让这个 wave 的每一句各跑一步（句子之间同时跑），还没确认的句子不动。只有两波：sentence 和
-document；重入没有单独的一波，写 .umr 时自动合并：span 和概念都一样的节点是同一个，片段外的参与者接到它指的那个节点上。
+「所有句子：下一步」让这个阶段的每一句各跑一步（句子之间同时跑），还没确认的句子不动。共三个阶段：generate（可选）、sentence 和
+document；重入没有单独的阶段，写 .umr 时自动合并：span 和概念都一样的节点是同一个，片段外的参与者接到它指的那个节点上。
 模型运行时有动画：步骤树里那一步在转、左边那句在闪、输出栏显示谁在回答、已经多少秒。每一步的输出用
 Penman 显示，只看关系和内容：要由下一步展开的部分写成 `<node: …>`，片段外的参与者写成 `<outside: …>`。
 「导出 .umr」直接产出文件。标注进度每改一次就自动暂存在这个浏览器里（IndexedDB，不上传）：每一步的输出、确认、

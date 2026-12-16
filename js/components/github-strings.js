@@ -18,10 +18,10 @@ addStrings({
   githubToken: 'GitHub token', githubTokenNote: 'Kept in this browser only and sent only to api.github.com. A fine-grained token for the one repository is best: Contents read and write, Pull requests read and write (without write access the repository is forked to your account first, which needs a token that may create forks).',
   ghNoToken: 'No GitHub token yet.', ghSetToken: 'Add it in Settings', ghRepo: 'Repository (owner/name, or the file\'s GitHub address)', ghBranch: 'Branch (empty: the default branch)', ghList: 'List the .txt / .umr files',
   ghFile: 'File', ghNoFiles: 'This branch has no .txt or .umr file.', ghHow: 'Read it as', ghOpenGo: 'Open', ghOpenTitle: 'Open a file from GitHub',
-  ghOpenDesc: 'Pick a .txt (the text) or .umr file of a repository and annotate it here; then “Submit my annotation” opens a pull request. Each annotator opens their own, and a moderator compares and merges them in the Moderate mode.',
+  ghOpenDesc: 'Pick a .txt (the text) or .umr file of a repository and annotate it here; then “Submit my annotation” opens a pull request. Each annotator opens their own, and an adjudicator compares and merges them in the Adjudicate mode.',
   ghOpened: 'Opened {path} of {repo} ({n} sentences). When done: GitHub ▾ → Submit my annotation.',
   ghSubmitTitle: 'Submit the annotation (pull request)', ghSubmitTo: 'To {repo} ({base}): {path}', ghSubmitAs: 'As {login}, on the branch annotate/{login}/…; without write access to the repository it is forked first. Submitting again updates the same pull request.',
-  ghUnfinished: '{n} sentences have no graph yet: it can be submitted as it is, with those empty.', ghNote: 'A note for the moderator (optional)', ghSubmitGo: 'Submit: open the pull request', ghPath: 'File path (.txt or .umr)',
+  ghUnfinished: '{n} sentences have no graph yet: it can be submitted as it is, with those empty.', ghNote: 'A note for the adjudicator (optional)', ghSubmitGo: 'Submit: open the pull request', ghPath: 'File path (.txt or .umr)',
   ghStep: { fork: 'Forking the repository …', commit: 'Writing to the branch …', pull: 'Opening the pull request …', merge: 'Merging …', close: 'Closing the annotators\' pull requests …' },
   ghMadeBranch: 'The repository had no branch {base}: it was made from the default branch.', ghSubmitted: 'Submitted: pull request #{n}', ghUpdated: 'Pull request #{n} updated', ghView: 'See it on GitHub',
 });

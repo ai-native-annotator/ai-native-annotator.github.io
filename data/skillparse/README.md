@@ -18,7 +18,7 @@ bridge/            the page's own Python (below)
 umr/               UMR's list of discourse relations
 docs/              sample documents, sentences only
 resources/         what the tools search; not loaded at boot (below)
-vendor/            penman 1.3.1 (MIT) and ancast 0.1.1 (MIT; the moderate mode's agreement scores),
+vendor/            penman 1.3.1 (MIT) and ancast 0.1.1 (MIT; the Adjudicate mode's agreement scores),
                    unpacked into the Python path at boot
 ```
 
@@ -70,7 +70,7 @@ is every method it may call.
 | `sp_bridge.py` | the entry point `call`, the list of methods, `Session` (documents, skill files, the comparison) |
 | `registry_engine.py` | the open document's engine: the parts below put together into one class |
 | `runner.py` | runs a registry one step at a time: a step is asked, answered, checked, confirmed or corrected |
-| `worktree.py` | what a wave reads of the document and of the waves before it (`worktree`, a sentence's node table) |
+| `worktree.py` | what a stage reads of the document and of the stages before it (`worktree`, a sentence's node table) |
 | `output.py` | the steps assembled: the `.umr`, a sentence's graph as nodes and edges, the tree as text |
 | `kept.py` | the snapshot the browser keeps and puts back, the training examples, the export |
 | `tools.py` | a skill's tools: found, described for the model, run for a step or for a person's own query |
@@ -80,7 +80,7 @@ is every method it may call.
 | `flags.py` | where a sentence's annotation is likely to need a look (expert mode) |
 | `documents.py` | the documents under `/sp/docs`: a text or a `.umr` made into one |
 | `prompts.py` | what a model is given: the system prompt, input values, a hint, the retry note |
-| `common.py` | paths, the names of waves and skills, step ids, JSON values |
+| `common.py` | paths, the names of stages and skills, step ids, JSON values |
 
 Assembling a graph reads every sentence of the document. While the page only reads (`sp_bridge.READS`), the
 assembled document is kept from one call to the next; any call that may change a step throws it away first.
@@ -90,11 +90,11 @@ through `scripts/local_bridge.py`.
 
 - `umr_load.py` turns a whole graph into the steps the registry would have built (sent_type, then
   the step of the node's kind with one placeholder per child), so every step can be run again. A
-  `.umr` file's annotation, wave 0's generated sentence and a sentence after a local change all
+  `.umr` file's annotation, the generate stage's sentence and a sentence after a local change all
   go through it (`Loader`), and their steps are treated alike from then on. Word alignments are
   converted to characters; a file aligned by characters is read as it is.
 
-- `iaa.py` compares several people's annotation of the same document (moderate mode): for every two
+- `iaa.py` compares several people's annotation of the same document (Adjudicate mode): for every two
   of them AnCast++ (vendor/ancast, with numpy from Pyodide) scores the document and pairs the nodes
   of each sentence, which gives the scores, the
   list of differences, one annotation's text with the other's variable names, and the renaming of

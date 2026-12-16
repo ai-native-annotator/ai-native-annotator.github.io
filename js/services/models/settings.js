@@ -7,7 +7,7 @@ import { KEYS, readJson, writeJson } from '../../infra/local.js';
 
 export const ROLES = {
   haiku: 'The agent steps: every kind: agent skill (its skill.md prompt)',
-  generate: 'Wave 0 (umr_generate): writes a whole sentence\'s UMR at once',
+  generate: 'Stage 1 (umr_generate): writes a whole sentence\'s UMR at once',
   reflect: 'Reflection (finds skill problems, proposes edits)',
 };
 

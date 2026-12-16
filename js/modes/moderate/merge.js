@@ -24,7 +24,7 @@ function mergeBody(s) {
   for (let i = 0; i < ui.summary.count; i++) {
     const tk = s.taken[i];
     if (tk?.agreed) agreed++;
-    else (by[!tk ? 'no annotation' : tk.edited ? `${tk.from}, changed by the moderator` : tk.from] ||= []).push(i + 1);
+    else (by[!tk ? 'no annotation' : tk.edited ? `${tk.from}, changed by the adjudicator` : tk.from] ||= []).push(i + 1);
   }
   lines.push(`- identical in all annotations: ${agreed} sentences`);
   for (const [who, list] of Object.entries(by)) lines.push(`- base ${who}: sentence ${list.join(', ')}`);
@@ -32,10 +32,10 @@ function mergeBody(s) {
   const refused = how.filter((x) => x === 'refused').length;
   const own = how.filter((x) => x === 'own').length;
   if (refused) lines.push(`- differences left as the base has them: ${refused}`);
-  if (own) lines.push(`- differences decided in the moderator's own words: ${own}`);
+  if (own) lines.push(`- differences decided in the adjudicator's own words: ${own}`);
   const log = Object.values(s.log || {}).flat();
   const count = (how) => log.filter((e) => e.how === how).length;
-  if (log.length) lines.push(`- decided by a model (${[...new Set(log.map((e) => e.model).filter(Boolean))].join(', ') || 'model'}), stage by stage: ${count('taken')} taken from another annotator, ${count('kept')} kept, ${count('neither') + count('failed') + count('unanswered')} left to the moderator`);
+  if (log.length) lines.push(`- decided by a model (${[...new Set(log.map((e) => e.model).filter(Boolean))].join(', ') || 'model'}), stage by stage: ${count('taken')} taken from another annotator, ${count('kept')} kept, ${count('neither') + count('failed') + count('unanswered')} left to the adjudicator`);
   const points = Object.values(s.points || {}).flat();
   if (points.length) lines.push(`- places its reviews pointed out: ${points.length} (${points.filter((p) => p.dismissed).length} looked at and left)`);
   return lines.join('\n');
