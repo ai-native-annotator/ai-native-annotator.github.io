@@ -19,6 +19,10 @@ name only what you would bet on; if the annotation looks right, return none.
 `propbank_lookup`, `search_annotations`, `search_guidelines`. Check a frame or a guideline before
 calling something wrong.
 
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
+
 ## What to return
 
 `points`: at most three, the most likely first.

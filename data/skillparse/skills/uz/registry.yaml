@@ -293,8 +293,8 @@ user_panel:
       summary: str              # 改了什么、为什么
     review: apply_change        # 人在 penman 和图上看过、勾选之后，执行改动的 skill
 
-  global_change:                # 专家模式的对话「改图」：模型读每一句的图，按人的评论提出改动（只改眼前这一句，或全文各句）；人逐句审核后交给 review
-    title: {zh: 改图（本句或全文）, en: Change the graphs (this sentence or the whole document)}
+  global_change:                # 专家模式的对话助手：模型读每一句的图，按人说的话回答问题、讨论，或者提出改动（只改眼前这一句，或全文各句），也可以把疑问记下来；改动由人逐句审核后交给 review
+    title: {zh: 助手：讨论、改图、记疑问, en: "Assistant: discuss, change the graphs, note questions"}
     kind: agent
     path: global_change
     role: generate
@@ -302,10 +302,13 @@ user_panel:
     input:
       document: str             # 每一句：句号、原文、带编号的 token、penman 图、对齐
       index: int                # 人正在看的是第几句
-      comment: str
+      comment: str              # 人说的话：一个问题、一条意见，或者对选中的一段（原文或 UMR）的评论
+      history: str              # 这次对话前面说过的话（人和助手）
     emit:
-      changes: list[dict]       # 同 local_change，每条多一个 sentence
-      summary: str
+      answer: str               # 回答、讨论：人问的是问题或者想讨论时写在这里；只是改图时写 ""
+      changes: list[dict]       # 同 local_change，每条多一个 sentence；只是讨论时写 []
+      summary: str              # 改了什么、为什么；没有改动时写 ""
+      notes: list[dict]         # 记下来的疑问：每条 {sentence, about, note}，人可以导出；没有时写 []
     review: apply_change
 
   umr_generate_doc:             # 「整篇生成」（专家模式）：一次写出几句的图、对齐和文档级标注；网页按句分到 wave 0

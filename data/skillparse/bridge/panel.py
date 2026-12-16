@@ -1,7 +1,9 @@
 """The skills of the right pane (registry `user_panel`): run outside the waves, on a sentence
 or on the whole document, with a person's comment.
 
-  local_change / global_change   propose changes of a graph (changes.py tries and applies them)
+  local_change / global_change   propose changes of a graph (changes.py tries and applies them);
+                                 global_change is expert mode's assistant: it also answers and
+                                 discusses (given the conversation so far), and notes questions
   umr_generate_doc               writes several sentences in one answer; distribute_generated
                                  puts each where wave 0 would have put it
   compare_annotations            explains how two annotators differ (moderate mode; iaa.py)
@@ -116,7 +118,7 @@ class Panel:
                 values.setdefault(k, lambda: "(none)")
         return {k: v() for k, v in values.items() if keys is None or k in keys}
 
-    GIVEN_VALUES = ("stage", "candidates", "questions", "adjudicated", "earlier")
+    GIVEN_VALUES = ("stage", "candidates", "questions", "adjudicated", "earlier", "history")
     PANEL_VALUES = ("sentence", "tokens", "index", "tree", "variables", "graph", "comment", "lang", "document",
                     "before", "sentences", "sentence_skill", "annotations", "differences") + GIVEN_VALUES
 

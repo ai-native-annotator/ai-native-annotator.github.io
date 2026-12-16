@@ -1,22 +1,28 @@
 /**
  * Expert mode, the whole document at once (the "Whole document" button above the sentences).
  *
- *   above   the text, every sentence token by token; a sentence's number goes to that sentence
- *   below   every temporal and coreference relation of the document, changed, removed and added
- *           as in a sentence (a modal relation stays inside its sentence, and is shown there);
- *           then every sentence's UMR, closed until asked for
+ *   top     the look-ups (a person's own tool calls), staying there
+ *   above   the document, sentence by sentence: its text token by token (a node's variable is
+ *           written small after its words), then its graph, changed where it is written as in a
+ *           sentence, and its modal relations, each event as its variable and concept (a modal
+ *           relation stays inside its sentence). The graphs can be folded away; a sentence's
+ *           number goes to that sentence
+ *   below   after all the sentences, every temporal and coreference relation of the document,
+ *           each end as its variable and words: changed, removed and added as in a sentence
  *
- * Pointing at a relation, or at a concept or variable of the UMR, marks its words in the text;
- * pointing at a word marks the relations it is in. While a new relation is being made, clicking a
- * word names its node as the end being picked.
+ * Pointing at a relation, or at a concept or variable of a graph, marks its words in the text;
+ * clicking a variable, or a word of the text, marks every place its node is written (its graph,
+ * where it is named again, the relations it is in). Pointing at a word marks the relations it is
+ * in. While a new relation is being made, clicking a word names its node as the end being picked.
  */
 
 import { h, clear, toast } from '../../infra/dom.js';
 import { S, sentenceGraph } from '../../state/session.js';
-import { documentRelations, ACROSS } from '../../components/relations.js';
+import { documentRelations, relationsBlock, ACROSS } from '../../components/relations.js';
 import { t } from '../../i18n/index.js';
-import { ui, docKey, total, hasGraph, remember } from './state.js';
-import { sentenceLine, light, spanOf, editableUmr, closeBox } from './edit.js';
+import { ui, docKey, total, hasGraph } from './state.js';
+import { sentenceLine, light, spanOf, editableUmr, closeBox, markSame } from './edit.js';
+import { toolsBlock } from './tools.js';
 
 /** Every sentence's graph (null where there is none yet), kept until the results change. */
 async function graphsOf(key) {
@@ -26,20 +32,11 @@ async function graphsOf(key) {
   return graphs;
 }
 
-/** Every sentence's UMR text, changed where it is written as in a sentence; made when first opened. */
-function umrBlock(graphs) {
-  const body = h('div', { class: 'fx-doc-umr-body' });
-  const details = remember(h('details', { class: 'fx-umr fx-doc-umr' }, h('summary', { text: t('fxDocUmr') }), body), 'docUmr');
-  const fill = () => {
-    if (!details.open || body.childNodes.length) return;
-    clear(body, h('div', { class: 'note fx-umr-help', text: t('fxUmrHelp') }), graphs.filter(Boolean).map((g) => [
-      h('div', { class: 'fx-doc-umr-head', text: t('fxSentence', { n: g.index }) }),
-      h('pre', { class: 'block' }, editableUmr(g), h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` })),
-    ]));
-  };
-  details.addEventListener('toggle', fill);
-  fill();
-  return details;
+/** A sentence's graph and its modal relations, under its text. */
+function sentenceUmr(g, lightVars) {
+  return h('div', { class: 'fx-art-umr fx-umr', 'data-s': g.index },
+    h('pre', { class: 'block', 'data-umr': g.index }, editableUmr(g)),
+    g.doc.some((r) => r.group === 'modal') ? relationsBlock(g, { edit: true, groups: ['modal'], onHover: lightVars }) : null);
 }
 
 /** The whole-document view, drawn in `el`. `go(i)`: sentence i alone. */
@@ -69,35 +66,53 @@ export async function drawDocument(el, go) {
   const below = h('div', { class: 'fx-doc-below' },
     h('h3', { class: 'fx-h', text: t('fxDocRels') }),
     h('div', { class: 'note', text: t('fxDocRelsHelp') }),
-    rels.el, umrBlock(graphs));
+    rels.el);
 
   // a word of the text: its relations marked below while the pointer is on it; clicked, its node is
   // the end of the relation being made
   const nodesAt = (tok) => atWord.get(`${tok.closest('.fx-sentence').dataset.s}:${tok.dataset.k}`) || [];
   const markRows = (vars) => below.querySelectorAll('.fx-rel').forEach((row) => row.classList.toggle('on', vars.includes(row.dataset.a) || vars.includes(row.dataset.b)));
-  const article = h('div', { class: 'fx-article' }, (S.desc?.doc?.sents || []).map((s, i) => h('div', { class: `fx-art-row${graphs[i] ? '' : ' new'}` },
+  const article = h('div', { class: 'fx-article' }, (S.desc?.doc?.sents || []).map((s, i) => [h('div', { class: `fx-art-row${graphs[i] ? '' : ' new'}` },
     h('button', { class: 'btn sm link fx-art-num', title: t('fxJump', { n: i + 1 }), text: String(i + 1), onclick: () => go(i) }),
-    sentenceLine(s.index, graphs[i]?.tokens || s.tokens, s.text))));
+    sentenceLine(s.index, graphs[i]?.tokens || s.tokens, s.text)),
+  graphs[i] && ui.open.docUmr ? sentenceUmr(graphs[i], lightVars) : null]));
+  // a node's variable, written small after the last of its words (the smallest node of a word first)
+  for (const n of [...byVar.values()].filter((x) => x.concept !== 'name' && spanOf(x)).sort((x, y) => (spanOf(x).hi - spanOf(x).lo) - (spanOf(y).hi - spanOf(y).lo))) {
+    const p = spanOf(n);
+    const tok = article.querySelector(`.fx-art-row .fx-sentence[data-s="${p.s}"] [data-k="${p.hi}"]`);
+    if (tok) tok.dataset.vars = tok.dataset.vars ? `${tok.dataset.vars} ${n.var}` : n.var;
+  }
   article.addEventListener('mouseover', (e) => { const tok = e.target.closest?.('.fx-tok'); if (tok) markRows(nodesAt(tok)); });
   article.addEventListener('mouseleave', () => markRows([]));
   article.addEventListener('click', (e) => {
-    const tok = e.target.closest?.('.fx-tok');
-    if (!tok || !ui.open.addRel) return;
+    const tok = e.target.closest?.('.fx-art-row .fx-tok');
+    if (!tok) return;
     // of several nodes on one word, the one with the fewest words is the word itself
     const vars = nodesAt(tok).filter((v) => byVar.get(v).concept !== 'name')
       .sort((a, b) => (spanOf(byVar.get(a)).hi - spanOf(byVar.get(a)).lo) - (spanOf(byVar.get(b)).hi - spanOf(byVar.get(b)).lo));
-    if (!vars.length) { toast(t('fxNoNodeHere'), 4000); return; }
-    rels.offer(vars[0]);
+    if (!vars.length) { if (ui.open.addRel) toast(t('fxNoNodeHere'), 4000); return; }
+    // while a relation is being made the word is one of its ends; else every place its node is written is marked
+    if (ui.open.addRel) rels.offer(vars[0]);
+    else markSame(vars[0], byVar.get(vars[0]));
   });
 
   const made = graphs.filter(Boolean);
   const count = made.reduce((n, g) => n + g.doc.filter((r) => ACROSS.includes(r.group)).length, 0);
   // what was scrolled to stays where it was when a change draws the view again
   const was = [el.querySelector('.fx-article')?.scrollTop || 0, el.querySelector('.fx-doc-below')?.scrollTop || 0];
+  const toggle = (name, label) => {
+    const box = h('input', { type: 'checkbox', checked: Boolean(ui.open[name]), class: `fx-show-${name}` });
+    box.addEventListener('change', () => { ui.open[name] = box.checked; ui.drawn = ''; drawDocument(el, go); });
+    return h('label', { class: 'fx-show' }, box, label);
+  };
   clear(el,
-    h('div', { class: 'fx-title' }, h('strong', { text: t('fxWhole') }),
-      h('span', { class: 'note', text: t('fxWholeNote', { made: made.length, n: total(), rels: count }) })),
+    h('div', { class: 'fx-top' },
+      h('div', { class: 'fx-title' }, h('strong', { text: t('fxWhole') }),
+        h('span', { class: 'note', text: t('fxWholeNote', { made: made.length, n: total(), rels: count }) }),
+        h('span', { class: 'grow' }), toggle('docUmr', t('fxShowUmr')), toggle('vars', t('fxShowVars'))),
+      toolsBlock(S.item)),
     article, below);
   article.classList.toggle('picking', ui.open.addRel);
+  article.classList.toggle('vars', Boolean(ui.open.vars));
   [article.scrollTop, below.scrollTop] = was;
 }

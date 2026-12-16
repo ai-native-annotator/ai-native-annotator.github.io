@@ -42,7 +42,7 @@ SKILLSETS = {
 # step, and the kept one is thrown away before it runs. A method belongs here only if it changes
 # nothing a graph is made from: when in doubt, leave it out (it is then merely slower).
 READS = frozenset((
-    "boot", "docs", "read_file", "iaa_open", "iaa_changes", "iaa_keys", "iaa_pending", "iaa_questions",
+    "boot", "docs", "read_file", "iaa_open", "iaa_overview", "iaa_keys", "iaa_pending", "iaa_questions",
     "describe", "items", "episode", "node", "next_step",
     "graph", "render", "export", "training", "snapshot",
     "sentence_flags", "flag_counts", "sentence_tools", "tool_result", "tool_specs", "doc_nodes", "preview_changes",
@@ -127,14 +127,55 @@ class Session:
             return seen[j]
         return moderated
 
-    def iaa_changes(self, i, other):
-        """What annotator `other` has differently in sentence i from the open document (the one
-        being moderated, which started as its base annotator's), as changes of it: {"items":
-        [{key, kind, where, base, other, changes, why}], "text": other's own annotation}."""
+    def iaa_overview(self, i):
+        """Sentence i of the open document read as the adjudicated version, with how every
+        annotator stands to it:
+
+          names        the annotators
+          items        every difference an annotator has from it, each once: bridge/iaa.py `changes` items with
+                       `who` (the annotators that have this other value there)
+          text         {annotator: their own annotation of the sentence, {graph, document}}
+          lines, doc_lines   the sentence's graph and document-level annotation as marked lines
+                       (preview_changes), with all those differences tried on it at once: a part
+                       marked "del" is in the adjudicated version and not in every annotator's, a
+                       part marked "add" or "chg" is what an annotator has and it has not; the
+                       rest all of them share. None when nothing differs
+        """
+        cmp_, moderated = self._iaa(), self._moderated()
+        i = int(i)
         try:
-            return self._iaa().against(int(i), str(other), self._moderated())
+            per = {name: cmp_.against(i, name, moderated) for name in cmp_.names}
         except ValueError as e:
             raise StepError(str(e))
+        items, by_key, ops, seen, taken = [], {}, [], set(), {}
+        for k, name in enumerate(cmp_.names):
+            # a node only this annotator has is named "new-<their variable>" in their changes; when
+            # another annotator's new node has the name and is not the same node, this one's is renamed
+            mine = {c["var"]: json.dumps(c, sort_keys=True) for it in per[name]["items"] for c in it["changes"] if c.get("op") == "add_node"}
+            clash = sorted((v for v, sig in mine.items() if taken.get(v, sig) != sig), key=len, reverse=True)
+            for v, sig in mine.items():
+                taken.setdefault(v, sig)
+            for it in per[name]["items"]:
+                if it["key"] in by_key:
+                    by_key[it["key"]]["who"].append(name)
+                else:
+                    by_key[it["key"]] = dict(it, who=[name])
+                    items.append(by_key[it["key"]])
+                for c in it["changes"]:
+                    text = json.dumps(c, sort_keys=True, ensure_ascii=False)
+                    for v in clash:
+                        text = text.replace('"%s"' % v, '"%s"' % v.replace("new-", "new%d-" % k, 1))
+                    if text not in seen:
+                        seen.add(text)
+                        ops.append(json.loads(text))
+        pv = None
+        if ops:
+            try:
+                pv = self.engine.preview_changes(i, ops, "global_change")
+            except Exception:           # the differences cannot be drawn together: the list still says them
+                pv = None
+        return {"names": list(cmp_.names), "items": items, "text": {name: per[name]["text"] for name in cmp_.names},
+                "lines": pv and pv.get("lines"), "doc_lines": pv and pv.get("doc_lines")}
 
     def iaa_keys(self, i, base):
         """The key of every difference sentence i has from the other annotators (all but `base`),

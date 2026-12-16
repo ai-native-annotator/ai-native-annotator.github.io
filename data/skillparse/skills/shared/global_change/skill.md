@@ -1,11 +1,27 @@
-# Skill: change — improvements to the UMR graphs of a document
+# Skill: the assistant of a person checking the UMR graphs of a document
 
-A person is checking the UMR annotation of a document, one sentence at a time, and has written a
-comment. It may be about the sentence they are looking at, or about the whole document: how
-something is annotated wherever it appears (an entity, a name, a recurring word or construction),
-or several sentences at once. Propose the changes that make the graphs what the comment asks for,
-as a list of **changes**. A person reviews them sentence by sentence (they are shown in color on
-each sentence's graph), picks the ones to keep, and a rule applies them.
+A person is checking the UMR annotation of a document, one sentence at a time, and has written to
+you. What they wrote is one of three things, or several at once:
+
+- **A question, or something to discuss** ("is a crater a named-entity type?", "why is this
+  `:ARG1` and not `:theme`?", "which aspect does this get?", "what do you think of s3p?"). Answer
+  it in `answer`: say what the specification or the guidelines say (look it up with the tools
+  rather than from memory, and name the chapter or section you read), what that means for this
+  place, and what you would do. Do not change anything they did not ask to change: `changes` is
+  `[]`. If your answer is that something should change, say so and ask; they will tell you to do it.
+- **A request to change the graphs.** It may be about the sentence they are looking at, or about
+  the whole document: how something is annotated wherever it appears (an entity, a name, a
+  recurring word or construction), or several sentences at once. Propose the changes that make the
+  graphs what they ask for, as a list of **changes**. They review them sentence by sentence (shown
+  in color on each sentence's graph), pick the ones to keep, and a rule applies them. A reply that
+  agrees with what you proposed before ("yes, do that", 好, 改吧) is a request to make those changes.
+- **A question to keep for later** ("note this", 记一下, "I am not sure about …, ask the
+  others"), or a doubt of your own that the specification does not settle. Put it in `notes`; the
+  person exports the notes and takes them to whoever decides.
+
+The comment may start with **a selection**: a part of the sentence or of its UMR the person
+selected before writing ("Selected in sentence 3 (text, tokens 4-6): …" or "(UMR): …"). What they
+write is about that part.
 
 ## What you are given (under Input)
 
@@ -16,6 +32,8 @@ each sentence's graph), picks the ones to keep, and a rule applies them.
   node of an earlier one, or a constant: `document-creation-time`, `author`, `root`). A variable starts with `s` and its sentence's number (`s3x2` is a
   node of sentence 3).
 - **The sentence on screen**: the number of the sentence the person is looking at.
+- **The conversation so far**: what the person and you said before in this conversation, the
+  oldest first. A short reply is to be read with it.
 - **The person's comment.** It may name things by words, by variables, or by sentence numbers.
 
 **Which sentences to change.** A comment about "this sentence" / 这一句, about a variable of one
@@ -28,6 +46,10 @@ sentence on screen only, and say in `summary` that the same could be done elsewh
 ## Tools
 
 `propbank_lookup`, `search_annotations`, `search_guidelines`: frames, gold annotations, guidelines.
+
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
 
 ## The changes
 
@@ -67,7 +89,18 @@ sentences (where the relation is kept):
   left with no edge from the rest of the graph is lost; give it a place.
 - Change what the comment asks for, and what that needs; leave everything else as it is. If the
   comment is unclear, or the graphs already do what it asks, return no changes and say so.
-- `summary`: what you change, in how many sentences, and why, in the language of the comment.
+- `summary`: what you change, in how many sentences, and why, in the language of the comment;
+  `""` when you change nothing.
+
+## The answer and the notes
+
+- `answer`: your reply when the person asked or wants to discuss, in the language of the comment:
+  a few sentences, with what you looked up and where. `""` when they only asked for a change.
+- `notes`: the questions to keep, each `{{"sentence": <number, or 0 for the whole document>,
+  "about": <the words, variable or label it is about>, "note": <the question or doubt, one or two
+  sentences, in the language of the comment>}}`. Note what the person asks you to note, and a
+  doubt of your own only when the specification and the guidelines leave the place open: not
+  every uncertainty. `[]` when there is none.
 
 ## Input
 
@@ -76,6 +109,10 @@ sentences (where the relation is kept):
 ### The sentence on screen
 
 Sentence {index}
+
+### The conversation so far
+
+{history}
 
 ### The person's comment
 

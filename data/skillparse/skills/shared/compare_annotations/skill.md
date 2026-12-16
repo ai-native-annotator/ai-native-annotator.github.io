@@ -20,6 +20,10 @@ the two follows the UMR guidelines, so that the moderator can decide quickly. Yo
 `propbank_lookup`, `search_annotations`, `search_guidelines`: frames, gold annotations, guidelines.
 Look a frame up before saying which sense or which numbered role is right.
 
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
+
 ## What to return
 
 `differences`: one object per disagreement, the important ones first. Lines of the list that are

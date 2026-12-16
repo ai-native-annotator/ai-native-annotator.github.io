@@ -4,7 +4,9 @@
  *   sentenceLine      a sentence written token by token, so that a node's words can be marked in it
  *   light, lightWords the words marked (of nodes, or of given places), in whichever sentences are on screen
  *   editableUmr       a graph's penman text with every concept, relation label and attribute value
- *                     clickable; pointing at a concept or a variable marks its words
+ *                     clickable; pointing at a concept or a variable marks its words; clicking a
+ *                     variable marks every place the node is written (markSame: a re-entrancy and
+ *                     the node it names)
  *   editConcept, editSpan, editAttr, editRole   the same changes, from the drawing
  *   pickPlace         which of the places a repeated word is written a node is aligned to: a person
  *                     says (this is also how words nobody chose are confirmed)
@@ -90,6 +92,25 @@ export function lightWords(n) {
 /** A node's words as they are written (Chinese without spaces between its characters). */
 export const wordsOf = (n) => (isZh() ? String(n?.words || '').replace(/ /g, '') : String(n?.words || ''));
 
+/**
+ * Every mention of a node marked, wherever it is written on screen: where it is defined, where it
+ * is named again (a re-entrancy), and the ends of the document-level relations it is in; its words
+ * are marked in the text. Asked again for the node that is marked, the marks go. Returns the
+ * elements marked (null when they were taken away).
+ */
+export function markSame(v, node = null) {
+  const root = document.getElementById('focus');
+  if (!root) return null;
+  const was = root.querySelector('.same')?.dataset.var;
+  root.querySelectorAll('.same').forEach((x) => x.classList.remove('same'));
+  if (!v || was === v) { pinned = null; lightWords(null); return null; }
+  const all = [...root.querySelectorAll(`[data-var="${CSS.escape(v)}"]`)];
+  all.forEach((x) => x.classList.add('same'));
+  pinned = node;
+  lightWords(node);
+  return all;
+}
+
 // ------------------------------------------------------------------ a small box where something was clicked
 
 // the box that is open (one at a time): closing it also undoes what it marked
@@ -101,7 +122,7 @@ export function closeBox() {
 }
 
 /** A box at the pointer; `close` (returned) takes it away. It stays inside the window. */
-function boxAt(ev, children, { cls = '', onClose = null } = {}) {
+export function boxAt(ev, children, { cls = '', onClose = null } = {}) {
   closePop?.();
   const pop = h('div', { class: `fx-pop ${cls}`, style: `left:${Math.max(8, ev.clientX - 60)}px;top:${ev.clientY + 10}px` }, children);
   const close = () => {
@@ -279,6 +300,14 @@ export function editableUmr(g) {
   const lit = (span, v) => {
     span.addEventListener('mouseenter', () => lightWords(byVar.get(v)));
     span.addEventListener('mouseleave', () => lightWords(pinned));
+    // a variable clicked: every place the node is written is marked (where it is defined, where it is named again)
+    if (span.classList.contains('fx-var')) {
+      span.addEventListener('click', () => {
+        const all = markSame(v, byVar.get(v));
+        const defined = all?.find((x) => x.classList.contains('fx-concept'));
+        if (defined && defined.closest('pre') === span.closest('pre')) defined.scrollIntoView({ block: 'nearest' });
+      });
+    }
     return span;
   };
   // "(var / concept", ":role" with the constant or variable after it when there is one, ")"
@@ -299,7 +328,7 @@ export function editableUmr(g) {
       stack.push(v);
       const concept = h('span', { class: `fx-concept${byVar.get(v)?.auto ? ' auto' : ''}`, 'data-var': v, text: m[3] });
       concept.addEventListener('click', (ev) => editConceptInText(g, v, ev, concept));
-      parts.push('(', lit(h('span', { class: 'fx-var', text: v }), v), m[2], lit(concept, v));
+      parts.push('(', lit(h('span', { class: 'fx-var', 'data-var': v, text: v }), v), m[2], lit(concept, v));
     } else {
       const src = stack[stack.length - 1];
       const role = h('span', { class: 'fx-role', text: `:${m[4]}` });
@@ -309,7 +338,7 @@ export function editableUmr(g) {
       } else if (byVar.has(m[6])) {                 // a node written elsewhere, named again
         const edge = { src, role: m[4], tgt: m[6] };
         role.addEventListener('click', (ev) => editRole(i, edge, ev));
-        parts.push(lit(h('span', { class: 'fx-var', text: m[6] }), m[6]));
+        parts.push(lit(h('span', { class: 'fx-var fx-again', 'data-var': m[6], title: t('fxAgain'), text: m[6] }), m[6]));
       } else {                                      // a constant: an attribute of the node
         const attr = { var: src, role: m[4], value: m[6] };
         const value = h('span', { class: 'fx-value', text: m[6] });

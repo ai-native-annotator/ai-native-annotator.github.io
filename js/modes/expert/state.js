@@ -8,7 +8,7 @@ export const CHANGE = 'global_change';
 export const ui = {
   doc: '',                // the document this state is about
   view: 'sentence',       // the middle: one 'sentence', or the whole 'document'
-  log: [],                // the chat: {who: 'me' | 'ai' | 'note', text, item, proposal}
+  log: [],                // the chat: {who: 'me', text, quote, item} | {who: 'ai', answer, proposal, noted} | {who: 'note', text}
   proposal: null,         // the one being decided: {name, item, summary, changes, picked, results, tools}
   thinking: false,
   graph: null,            // {key, g, flags}: the shown sentence's graph, and where it is likely to need a look
@@ -21,7 +21,7 @@ export const ui = {
   drawn: '',
   switching: false,
   // which folding parts are open (they stay as they are from sentence to sentence)
-  open: { umr: true, graph: false, tools: false, docUmr: false, addRel: false },
+  open: { umr: true, graph: false, tools: false, docUmr: true, addRel: false, notes: false, vars: true },
 };
 
 export const docKey = () => `${S.skillset}|${S.doc}`;

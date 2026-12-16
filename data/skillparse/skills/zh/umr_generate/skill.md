@@ -58,6 +58,8 @@ the span); a node with no word in the sentence is left out.
   `after`, `overlap`, `contained` or `depends-on` ("the child is <label> the parent"): an
   absolute past date `document-creation-time` `before`; an event with a date `overlap` the date;
   the other events chain to the event before them.
+- **temporal, a definite order**: write `before` or `after` whenever the text or the events
+  themselves show which comes first; `overlap` only for two that hold at the same time.
 - **modal**: `(root :modal author)`, then each event's conceiver and strength: the author's
   `(author :full-affirmative e)`, or, for reported content, the speaker's: `(author
   :full-affirmative speaker)` `(speaker :<strength> e)`.
@@ -72,6 +74,10 @@ the span); a node with no word in the sentence is left out.
 `propbank_lookup` for the senses of a word; `search_annotations` (language, keywords) for whole
 gold annotations of sentences with a construction; `search_guidelines` (keywords) for the UMR
 guidelines.
+
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
 
 ## Input
 

@@ -14,7 +14,8 @@ How the skills work (SkillParseUMR decision orchestration):
 - Every other model skill is kind "agent": its skill.md is the prompt (the part before "## Input" is
   the instructions, the rest this call's input) sent to the chosen model, which may call tools
   (search_annotations: gold UMR annotations of whole sentences with given keywords;
-  search_guidelines: passages of the UMR guidelines; propbank_lookup) and returns the emit as JSON. Its problems are "instructions"
+  search_guidelines: passages of the UMR guidelines; umr_specification: the UMR specification by
+  chapter; propbank_lookup) and returns the emit as JSON. Its problems are "instructions"
   (the skill.md). A jev skill's wrong output has one of
   these causes: "question" (the right option was offered but the wording or option descriptions led
   to a wrong pick), "candidates" (the right answer was not among the options, or a needed question

@@ -1,12 +1,14 @@
-"""search_annotations and search_guidelines: two tools every agent skill has (web). Both answer
-in Markdown, as the model and the page's tool-calls tab read them.
+"""search_annotations, search_guidelines and umr_specification: three tools every agent skill has
+(web). They answer in Markdown, as the model and the page's tool-calls tab read them.
 
     search_annotations(language, keywords)  gold UMR annotations of whole sentences that contain the
                                             keywords
     search_guidelines(keywords)             the sections of the UMR guidelines that contain them
+    umr_specification(chapter, keywords)    the UMR specification by chapter: the list of chapters, one
+                                            chapter, or the entries (labels) that match
 
-The data is under data/skillparse/resources/ (built by scripts/build_resources.py):
-gold/zh/gold.json, gold/en/gold.json and guidelines/umr_guidelines.md. It is not loaded when the
+The data is under data/skillparse/resources/ (each folder's SOURCE.md says where it is from):
+gold/zh/gold.json, gold/en/gold.json, guidelines/umr_guidelines.md and specification/. It is not loaded when the
 page starts (the English gold is 27 MB): the first search reads it, from $SP_RESOURCES when that
 folder has it, else from the site ($SP_BASE + "resources/...") in the browser.
 
@@ -100,6 +102,131 @@ def search_guidelines(keywords: list[str], max_results: int = 3) -> str:
     for k, (_, _, path, text) in enumerate(shown, 1):
         out += ["", "## %d. %s" % (k, re.sub(r"^Uniform Meaning Representation \(UMR\)[^>]*> ", "", path)), "", _passage(_clip(text))]
     return "\n".join(out) + "\n"
+
+
+SPEC_FILES = ("specification/umr_specification.md", "specification/umr_schema.md")
+SPEC_WHOLE = 30000              # a chapter up to this long is returned whole; a longer one as its list of entries
+
+
+def umr_specification(chapter: str = "", keywords: list[str] = None, max_results: int = 5) -> str:
+    """Look a label up in the UMR specification: which labels exist, what each means, with examples.
+    Use it before writing a label you are not sure exists (a named-entity type, a role, an abstract
+    roleset such as have-mod-91, an aspect or modal value, a document-level relation).
+
+    The chapters: "Specification sheet" (every label and formal rule on one page), then the UMR
+    Schema pages (umr4nlp.github.io/web/UMRSchemaPages): "UMR Relations & Rolesets" (participant and
+    non-participant roles, attributes, their inverses and reifications), "Abstract -91 Rolesets",
+    "Abstract Concepts" (entity and quantity types), "Named Entities" (the hierarchy of named-entity
+    types), "Aspect Annotation", "Modal Annotation", "Nonprototypical Predication", "Discourse
+    Relations", "Document-Level Annotation" (coreference, temporal and modal dependencies).
+
+    chapter: a chapter's number or part of its name ("named entities", "aspect", "4"); empty for all.
+    keywords: labels or terms to look for (":affectee", "have-org-role", "volcano", "habitual").
+    max_results: how many entries to return when keywords are given (at most 10).
+
+    No chapter and no keywords: the list of chapters with their sections. A chapter without
+    keywords: the whole chapter (a long one: its list of entries, to ask for with keywords).
+    With keywords: the entries that have them, those named by a keyword first, in full with their
+    definitions and examples.
+    """
+    chapters = _spec_chapters()
+    words = _keywords(keywords)
+    want = str(chapter or "").strip().lower()
+    chosen = chapters
+    if want:
+        chosen = ([c for c in chapters if str(c["n"]) == want] or
+                  [c for c in chapters if want in c["title"].lower()] or
+                  [c for c in chapters if all(w in c["title"].lower() for w in re.split(r"[\s-]+", want))])
+        if not chosen:
+            return "No chapter %r. Chapters:\n%s" % (chapter, "\n".join("%d. %s" % (c["n"], c["title"]) for c in chapters))
+    if not words:
+        if not want:
+            out = ["# UMR specification: chapters", ""]
+            for c in chapters:
+                out.append("%d. **%s** (%d entries)%s" % (c["n"], c["title"], len(c["entries"]),
+                                                         ": " + "; ".join(c["sections"]) if c["sections"] else ""))
+            out += ["", "Ask for a chapter by number or name, or give keywords (labels) to get the entries that have them."]
+            return "\n".join(out) + "\n"
+        out = []
+        for c in chosen:
+            if len(c["text"]) <= SPEC_WHOLE:
+                out.append(c["text"].strip("\n"))
+                continue
+            out += ["# %s" % c["title"], "", c["intro"], "",
+                    "This chapter is long (%d characters): these are its entries. Give keywords to get entries in full." % len(c["text"]), ""]
+            section = None
+            for e in c["entries"]:
+                if e["section"] != section:
+                    section = e["section"]
+                    out += ["", "**%s**" % section] if section else []
+                out.append("- %s" % e["label"])
+        return "\n".join(out) + "\n"
+    n = _count(max_results, 5)
+    found = []
+    for c in chosen:
+        for e in c["entries"]:
+            hits = _hits(e["text"], words)
+            if hits[0]:
+                found.append(((hits[0], _hits(e["label"], words)[0], hits[1] * 1000 // max(1, len(e["text"]))), len(e["text"]), c, e))
+    found.sort(key=lambda x: (-x[0][0], -x[0][1], -x[0][2], x[1]))
+    shown = found[:n]
+    out = ["# UMR specification on %s" % ", ".join("`%s`" % w for w in words), "",
+           "%d of %d matching entries." % (len(shown), len(found)) if found else
+           "No entry of %s has these keywords." % ("the specification" if not want else "; ".join(c["title"] for c in chosen))]
+    for k, (_, _, c, e) in enumerate(shown, 1):
+        place = " > ".join(x for x in (c["title"], e["section"]) if x)
+        body = e["text"].split("\n", 1)[1] if "\n" in e["text"] else ""
+        out += ["", "## %d. %s (%s)" % (k, e["label"], place), "", _clip(body.strip("\n"))]
+    if len(found) > len(shown):
+        out += ["", "Also: " + ", ".join(e["label"] for _, _, _, e in found[n:n + 20])]
+    return "\n".join(out) + "\n"
+
+
+def _spec_chapters():
+    """[{n, title, text, intro, sections, entries: [{label, section, text}]}]: a chapter is a `#`
+    heading of the specification files; an entry is a `###` block (a `##` block where a section has
+    none of its own: the specification sheet's sections, the named-entity lists)."""
+    key = "specification"
+    if key in _cache:
+        return _cache[key]
+    chapters = []
+    for rel in SPEC_FILES:
+        fenced = False
+        for line in _read(rel).split("\n"):
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+            if not fenced and re.match(r"^# \S", line):
+                chapters.append({"n": len(chapters) + 1, "title": line[2:].strip(), "lines": []})
+            if chapters:
+                chapters[-1]["lines"].append(line)
+    for c in chapters:
+        if c["n"] == 1:
+            c["title"] = "Specification sheet"
+        c["text"] = "\n".join(c.pop("lines")).strip("\n") + "\n"
+        blocks, fenced = [["", "", []]], False            # [level, heading, lines]
+        for line in c["text"].split("\n")[1:]:
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+            m = None if fenced else re.match(r"^(##|###)\s+(.*?)\s*$", line)
+            if m:
+                blocks.append([m.group(1), m.group(2), [line]])
+            else:
+                blocks[-1][2].append(line)
+        c["intro"] = "\n".join(blocks[0][2]).strip("\n")
+        c["sections"], c["entries"], section = [], [], ""
+        for k, (level, head, lines) in enumerate(blocks[1:], 1):
+            text = "\n".join(lines).strip("\n")
+            if level == "##":
+                section = head
+                c["sections"].append(head)
+                # a section with entries under it is only their heading (and what it says first)
+                if k + 1 < len(blocks) and blocks[k + 1][0] == "###" and len(text) < 600:
+                    continue
+                c["entries"].append({"label": head, "section": "", "text": text})
+            else:
+                c["entries"].append({"label": head, "section": section, "text": text})
+    _cache[key] = chapters
+    return chapters
 
 
 def _passage(text):

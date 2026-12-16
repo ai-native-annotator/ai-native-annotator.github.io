@@ -65,6 +65,8 @@ sentence is left out.
   (`document-creation-time`, or an event or time of this or an earlier sentence), with `before`,
   `after`, `overlap`, `contained` or `depends-on` ("the child is <label> the parent"); a deictic
   time (`kecha`, `bugun`) `depends-on`.
+- **temporal, a definite order**: write `before` or `after` whenever the text or the events
+  themselves show which comes first; `overlap` only for two that hold at the same time.
 - **modal**: `(root :modal author)`, then each event's conceiver and strength (the author's, or
   for reported content the speaker's).
 - **coref**: each mention in this sentence of something mentioned before links to its closest
@@ -76,6 +78,10 @@ sentence is left out.
 There is no Uzbek PropBank and no Uzbek gold annotation: `propbank_lookup` and
 `search_annotations` return nothing for Uzbek. `search_guidelines` (keywords) gives the UMR
 guidelines.
+
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
 
 ## Input
 

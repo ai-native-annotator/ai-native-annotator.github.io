@@ -98,8 +98,8 @@ const check = (label, ok, extra = '') => {
   let rels = await page.$$eval('.fx-rel', (els) => els.map((e) => [...e.querySelectorAll('.fx-end')].map((x) => x.textContent).join(' → ')
     + ' :' + (e.querySelector('select.fx-rel-label')?.value || e.querySelector('.fx-rel-label')?.textContent)));
   check('a relation written with the earlier sentence is with the later one, in words, with the other sentence named',
-    rels.some((r) => /「玳」句1 → 「它」 :same-event/.test(r)), rels.join(' | '));
-  check('no variable stands in for a node in the relations', !rels.some((r) => /s\d+x/.test(r)), rels.join(' | '));
+    rels.some((r) => /「玳」句1 → s2x「它」 :same-event/.test(r)), rels.join(' | '));
+  check('each end of a relation is its variable and its words', rels.some((r) => /^s1x「玳」/.test(r)), rels.join(' | '));
 
   const coref = page.locator('.fx-rel-group:has(.fx-rel-name:text-is("共指")) .fx-rel').first();
   await coref.locator('select.fx-rel-label').selectOption('subset-of');
@@ -251,6 +251,53 @@ const check = (label, ok, extra = '') => {
   await settled();
   const file = await exported();
   check('applying changes every sentence', (file.match(/:aspect activity/g) || []).length === 3 && /已应用 3\/3/.test(await page.textContent('.fx-turn.ai:last-child .fx-closed')));
+
+  // the assistant also answers and notes: a question changes nothing, and is read with what was said before
+  await page.fill('.fx-say', 'crater 是命名实体类型吗？');
+  await page.press('.fx-say', 'Enter');
+  await page.waitForSelector('.fx-turn.ai:last-child .fx-answer', { timeout: 60000 });
+  check('a question is answered in the same chat, with the conversation so far, and proposes nothing',
+    /不是命名实体类型/.test(await page.textContent('.fx-turn.ai:last-child .fx-answer')) && !(await page.$('.fx-turn.ai:last-child .fx-apply'))
+      && /Person \(looking at sentence \d+\): 全文的 aspect/.test(calls.globalHistory[calls.globalHistory.length - 1]), calls.globalHistory[calls.globalHistory.length - 1]);
+  await page.fill('.fx-say', '这个疑问记一下');
+  await page.press('.fx-say', 'Enter');
+  await page.waitForFunction(() => /（1）|\(1\)/.test(document.querySelector('.fx-notes summary')?.textContent || ''), null, { timeout: 60000 });
+  check('a question the assistant notes is kept in the list of questions', true);
+  // a part of the sentence selected: a box to comment on it, which goes to the same assistant
+  await page.evaluate(() => {
+    const toks = document.querySelectorAll('.fx-top .fx-sentence .fx-tok');
+    const r = document.createRange();
+    r.setStartBefore(toks[0]);
+    r.setEndAfter(toks[1]);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    toks[1].dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 300, clientY: 200 }));
+  });
+  await page.waitForSelector('.fx-comment .fx-comment-text', { timeout: 10000 });
+  await page.fill('.fx-comment-text', '这里只记下来');
+  await page.click('.fx-comment-note');
+  await page.waitForFunction(() => /（2）|\(2\)/.test(document.querySelector('.fx-notes summary')?.textContent || ''), null, { timeout: 10000 });
+  await page.evaluate(() => {
+    const toks = document.querySelectorAll('.fx-top .fx-sentence .fx-tok');
+    const r = document.createRange();
+    r.setStartBefore(toks[0]);
+    r.setEndAfter(toks[1]);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    toks[1].dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 300, clientY: 200 }));
+  });
+  await page.waitForSelector('.fx-comment .fx-comment-text', { timeout: 10000 });
+  await page.fill('.fx-comment-text', '这是命名实体吗？');
+  await page.press('.fx-comment-text', 'Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.fx-turn.ai .fx-answer').length >= 3, null, { timeout: 60000 });
+  check('a comment on a selected part goes to the assistant with the part selected; one can also only be noted',
+    /^Selected in sentence 3 \(text, tokens 1-2\): /.test(calls.globalSaid[calls.globalSaid.length - 1]) && !!(await page.$('.fx-turn.me:last-of-type .fx-quote, .fx-turn.me .fx-quote')), calls.globalSaid[calls.globalSaid.length - 1]);
+  // a variable clicked: every place the node is written is marked
+  await page.click('.fx-main .fx-umr .fx-var');
+  check('a click on a variable marks every place its node is written', (await page.$$eval('.fx-main .same', (e) => e.length)) >= 1 && !!(await page.$('.fx-top .fx-sentence')));
+  await page.click('.fx-main .fx-umr .fx-var');
 
   // again, and on
   const before = (calls.generated || []).length;
@@ -410,14 +457,30 @@ const check = (label, ok, extra = '') => {
   await settled();
   await page.waitForFunction(() => !document.querySelector('.fx-doc-rels .fx-rel[data-a="s3x"][data-b="s6x"]'));
   check('a relation is removed there too', !/\(s3x :after s6x\)/.test(await exported()));
-  check("the document's UMR is there, closed", await page.evaluate(() => { const d = document.querySelector('.fx-doc-umr'); return !!d && !d.open && !d.querySelector('pre'); }));
-  await page.locator('.fx-doc-umr > summary').click();
-  await page.waitForSelector('.fx-doc-umr pre');
-  await page.locator('.fx-doc-umr .fx-concept[data-var="s4x"]').hover();
-  const lit4 = await page.$$eval('.fx-article .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`));
-  check('opened, it is every sentence\'s UMR; pointing at a concept marks its words in the text',
-    (await page.$$eval('.fx-doc-umr pre', (e) => e.length)) === 14 && lit4.length > 0 && lit4.every((x) => x.startsWith('4:')), lit4.join(' '));
-  await page.locator('.fx-doc-umr > summary').click();
+  // each sentence has its graph and its modal relations under its text; temporal and coreference come after all of them
+  await page.locator('.fx-art-umr[data-s="4"] .fx-concept[data-var="s4x"]').hover();
+  const lit4 = await page.$$eval('.fx-article .fx-art-row .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`));
+  const layout = await page.evaluate(() => ({
+    umr: document.querySelectorAll('.fx-article .fx-art-umr pre[data-umr]').length,
+    groups: [...new Set([...document.querySelectorAll('.fx-article .fx-art-umr .fx-rel')].map((x) => x.dataset.group))].join(),
+    modal: document.querySelector('.fx-article .fx-art-umr .fx-rel .fx-end-concept')?.textContent || '',
+    below: [...new Set([...document.querySelectorAll('.fx-doc-below .fx-rel')].map((x) => x.dataset.group))].sort().join(),
+    after: !!(document.querySelector('.fx-article').compareDocumentPosition(document.querySelector('.fx-doc-below')) & Node.DOCUMENT_POSITION_FOLLOWING),
+    vars: document.querySelectorAll('.fx-article.vars .fx-tok[data-vars]').length,
+    tools: !!document.querySelector('.fx-main.whole .fx-top .fx-tools'),
+  }));
+  check("every sentence has its UMR and its modal relations (variable and concept) under its text; pointing at a concept marks its words; temporal and coreference come after all the sentences",
+    layout.umr === 14 && layout.groups === 'modal' && layout.modal.length > 0 && layout.below === 'coref,temporal' && layout.after && layout.vars > 0 && layout.tools
+      && lit4.length > 0 && lit4.every((x) => x.startsWith('4:')), JSON.stringify(layout) + lit4.join(' '));
+  await page.evaluate(() => document.querySelectorAll('.fx-doc-below details[open]').forEach((d) => { d.open = false; }));
+  await page.waitForFunction(() => !document.querySelector('.fx-article.picking'));
+  await page.locator('.fx-article .fx-art-row .fx-sentence[data-s="4"] .fx-tok[data-vars]').first().click();
+  check('a click on a word marks its node in the graph and in the relations', (await page.$$eval('.fx-main .same', (e) => e.length)) >= 2);
+  await page.locator('.fx-article .fx-art-row .fx-sentence[data-s="4"] .fx-tok[data-vars]').first().click();
+  await page.uncheck('.fx-show-docUmr');
+  await page.waitForFunction(() => !document.querySelector('.fx-art-umr'));
+  check('the graphs can be folded away', (await page.$$eval('.fx-article .fx-art-row', (e) => e.length)) === 14);
+  await page.check('.fx-show-docUmr');
   await page.locator('.fx-article .fx-art-row').nth(6).locator('.fx-art-num').click();
   await page.waitForFunction(() => /第 7 句/.test(document.querySelector('.fx-title')?.textContent || ''));
   check("a sentence's number goes back to that sentence alone", (await page.getAttribute('.fx-whole', 'aria-pressed')) === 'false' && !(await page.$('.fx-article'))

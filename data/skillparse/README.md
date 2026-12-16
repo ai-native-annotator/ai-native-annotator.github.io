@@ -111,7 +111,8 @@ from the two upstream repositories when their data changes.
 |---|---|
 | `resources/gold/zh/gold.json` | 2,278 Chinese gold sentences: `{doc, snt, text, annotation}`, the annotation being the sentence's whole block of the `.umr` file, 3.3 MB (`search_annotations`) |
 | `resources/gold/en/gold.json` | 31,147 English gold sentences, the same way, 24.7 MB |
-| `resources/guidelines/umr_guidelines.md` | the UMR guidelines, searched by `search_guidelines` in passages |
+| `resources/guidelines/umr_guidelines.md` | the UMR guidelines (revised), searched by `search_guidelines` in passages |
+| `resources/specification/` | the UMR specification sheet and the UMR Schema site as chapters and entries, read by `umr_specification` |
 | `resources/propbank/zh.json`, `en.json` | PropBank: every roleset with its roles and all its examples (`propbank_lookup`) |
 
 `search_annotations` never returns a sentence of the document being annotated (the sample

@@ -43,6 +43,10 @@ answer.
 few calls as you can); `search_annotations` (language, keywords) for whole gold annotations of
 sentences with a construction; `search_guidelines` (keywords) for the UMR guidelines.
 
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
+
 ## Input
 
 Language: {lang}

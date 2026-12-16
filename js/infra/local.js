@@ -18,6 +18,7 @@ export const KEYS = {
   folded: 'skillparse_folded',                  // the panes folded away (components/layout.js)
   time: 'skillparse_time',                      // time spent per document, wave and sentence (components/timer.js)
   reviewed: 'skillparse_reviewed',              // the sentences looked at in expert mode, per document
+  notes: 'skillparse_notes',                    // the questions noted in expert mode (by the assistant or by hand), per document
   generateRate: 'skillparse_generate_rate',     // seconds a model takes per generated sentence, as measured here
   lastError: 'skillparse_last_error',           // the last whole-document generation that failed, to look at afterwards
   githubDocs: 'skillparse_github_docs',         // which repository file each document came from (services/github.js)

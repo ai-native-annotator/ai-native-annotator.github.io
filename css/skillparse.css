@@ -484,7 +484,37 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .fx-end-pick { display: inline-flex; gap: 4px; padding: 2px; border-radius: 6px; border: 1px dashed transparent; }
 .fx-end-pick.active { border-color: var(--accent); background: var(--accent-soft); }
 .fx-end-pick .fx-end-where { max-width: 7em; } .fx-end-pick .fx-end-what { max-width: 13em; }
-.fx-doc-umr-head { font-size: 12px; color: var(--muted); margin: 8px 0 2px; }
+/* the sentence and the look-ups stay at the top of the middle while the rest scrolls */
+.fx-top { position: sticky; top: -12px; z-index: 5; margin: -12px -18px 0; padding: 12px 18px 8px; background: var(--panel); border-bottom: 1px solid var(--line-soft); display: grid; gap: 6px; }
+.fx-top .fx-tools[open] { max-height: 46vh; overflow: auto; }
+.fx-main.whole .fx-top { position: static; }
+.fx-show { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+/* the whole document: each sentence's graph and modal relations under its text */
+.fx-main.whole .fx-article { flex: 3 1 0; max-height: none; }
+.fx-main.whole .fx-doc-below { flex: 2 1 0; border-top: 1px solid var(--line); padding-top: 4px; }
+.fx-art-umr { margin: 2px 0 10px 2.4em; display: grid; gap: 4px; }
+.fx-art-umr pre.block { margin: 0; font-size: 12.5px; background: var(--panel); }
+.fx-article.vars .fx-art-row .fx-tok[data-vars]::after { content: attr(data-vars); font-family: var(--mono); font-size: 9.5px; color: var(--accent); vertical-align: sub; margin-left: 1px; }
+/* a node's variable beside its words; every place a node is written, marked */
+.fx-end-var { font-family: var(--mono); font-size: 11px; color: var(--accent); margin-right: 2px; }
+.fx-end-concept { font-family: var(--mono); font-size: 12px; }
+.fx-umr .fx-var { cursor: pointer; border-radius: 3px; }
+.fx-umr .fx-var.fx-again { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.fx-umr .fx-var:hover { background: var(--line-soft); }
+.same, .fx-umr .fx-var.same, .fx-umr .fx-concept.same, .fx-end.same { background: var(--hi-soft); box-shadow: 0 0 0 1px var(--hi); border-radius: 3px; }
+/* a comment on what is selected; the assistant's answer; the questions noted */
+.fx-comment { display: grid; gap: 4px; padding: 6px; width: 26em; max-width: 92vw; }
+.fx-comment-text { width: 100%; font-family: var(--sans); font-size: 13px; }
+.fx-quote { margin: 0; padding: 2px 8px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 12px; white-space: pre-wrap; max-height: 5.5em; overflow: hidden; font-family: var(--mono); }
+.fx-answer { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 6px 10px; font-size: 13px; line-height: 1.55; }
+.fx-turn.ai { display: grid; gap: 6px; }
+.fx-notes { border-bottom: 1px solid var(--line-soft); padding: 4px 10px; }
+.fx-notes > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.fx-notes-body { display: grid; gap: 6px; padding: 4px 0; max-height: 38vh; overflow: auto; }
+.fx-notes-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fx-note-item { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 3px 6px; background: var(--panel); }
+.fx-note-by { color: var(--faint); font-size: 11px; } .fx-note-about { font-family: var(--mono); font-size: 11.5px; color: var(--accent); }
+.fx-note-text { flex: 1 1 12em; } .fx-notes-export { justify-self: start; }
 
 /* moderate: the sentences, and two annotations side by side */
 body[data-mode="moderate"] .focus { grid-template-columns: minmax(200px, 270px) minmax(0, 1fr); }
@@ -517,6 +547,17 @@ body[data-mode="moderate"] .focus[data-view="moderate-setup"], body[data-mode="m
 .md-col.md-base { border-color: var(--accent); }
 .md-base-badge { background: var(--accent); color: var(--accent-ink); }
 .md-legend { font-size: 11.5px; }
+/* the adjudicated version in three colours: shared (plain), chosen here, an annotator's that was not taken */
+.md-cols { grid-template-columns: 3fr 2fr; }
+.md-main .md-main-title { font-size: 13px; }
+.ad-sug { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
+.ad-not { color: var(--faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 55%, transparent); }
+.md-text.only-diff .md-line:not(.differs) { opacity: .3; }
+.md-line.lit { background: var(--hi-soft); }
+.md-by { font-size: 11px; color: var(--accent); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
+.md-own-of > summary, .md-away > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.md-was { border: 1px dashed var(--line); border-radius: var(--radius-sm); padding: 4px 8px; display: grid; gap: 4px; opacity: .85; }
+.md-only-label { display: inline-flex; gap: 4px; align-items: center; }
 .md-changes { display: grid; gap: 6px; }
 .md-changes-head { align-items: center; } .md-changes-head .spacer { flex: 1; } .md-changes-head .fx-h { margin: 0; }
 .md-change-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

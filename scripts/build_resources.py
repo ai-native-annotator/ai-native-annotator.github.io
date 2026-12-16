@@ -1,16 +1,15 @@
-"""Build data/skillparse/resources/: what the skills' tools search, from two upstream repositories.
+"""Build data/skillparse/resources/: the gold annotations and PropBank the skills' tools search, from two
+upstream repositories (the guidelines and the specification are copied or built separately: see their SOURCE.md).
 
     python3 scripts/build_resources.py ../skillparseumr ../modular-parsing
 
   gold/<lang>/gold.json          every gold sentence with its whole annotation (search_annotations)
-  guidelines/umr_guidelines.md   the UMR guidelines, sha256-checked (search_guidelines)
   propbank/<lang>.json           each folder of one XML file per lemma, merged: every roleset with
                                  its roles and all its examples (propbank_lookup)
 
 The files are in the repository; this is only needed when the upstream data changes. The skills
 themselves are this site's files (data/skillparse/skills/) and are not built from anything.
 """
-import hashlib
 import json
 import os
 import re
@@ -24,8 +23,9 @@ GOLD = {
     "zh": [("sp", "newdata"), ("mp", "resources/real-umr-data/chinese/umr_data")],
     "en": [("sp", "newdata/umr_en_normalized")],
 }
-GUIDELINES = ("experiment/annoforge/guidelines/umr_guidelines.md",       # umr4nlp/umr-guidelines guidelines.md
-              "f60deebff42ef5262bc5bb95d9f69142e2792bff0308388c315c912bf75aa612")
+# the guidelines are not built here any more: guidelines/umr_guidelines.md is the revised version of
+# sxndqc/HarnessOntologyAnnotation (see guidelines/SOURCE.md), copied as it is, and
+# specification/ is made by scripts/build_specification.py
 PROPBANK = {
     "zh": "resources/chinese-propbank",
     "en": "resources/english-propbank/propbank-amr-frames-xml-2018-01-25",
@@ -93,8 +93,7 @@ def gold_records(path, doc):
 
 
 def write_resources(sp, mp):
-    """resources/gold/<lang>/gold.json (every gold sentence, with its whole annotation) and
-    resources/guidelines/umr_guidelines.md."""
+    """resources/gold/<lang>/gold.json (every gold sentence, with its whole annotation)."""
     roots = {"sp": sp, "mp": mp}
     for lang, sources in GOLD.items():
         taken, records, from_where = set(), [], []
@@ -115,17 +114,6 @@ def write_resources(sp, mp):
         with open(os.path.join(out, "SOURCE.md"), "w", encoding="utf-8") as f:
             f.write("# gold/%s\n\n%d sentences of %d documents, written by scripts/build_resources.py from:\n\n%s\n"
                     % (lang, len(records), len(taken), "".join("- %s\n" % x for x in from_where)))
-    rel, digest = GUIDELINES
-    with open(os.path.join(sp, rel), "rb") as f:
-        data = f.read()
-    if hashlib.sha256(data).hexdigest() != digest:
-        raise SystemExit("%s is not the guidelines.md expected (sha256 %s)" % (rel, digest))
-    os.makedirs(os.path.join(RESOURCES, "guidelines"), exist_ok=True)
-    with open(os.path.join(RESOURCES, "guidelines", "umr_guidelines.md"), "wb") as f:
-        f.write(data)
-    with open(os.path.join(RESOURCES, "guidelines", "SOURCE.md"), "w", encoding="utf-8") as f:
-        f.write("# guidelines\n\n`umr_guidelines.md`: the UMR guidelines, umr4nlp/umr-guidelines `guidelines.md`\n"
-                "(https://github.com/umr4nlp/umr-guidelines/blob/master/guidelines.md), sha256 %s.\n" % digest)
 
 
 def main(sp, mp):

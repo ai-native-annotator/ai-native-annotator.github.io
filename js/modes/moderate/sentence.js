@@ -1,20 +1,24 @@
 /**
- * Moderate mode, one sentence: its base (the annotator the merged version's sentence started as),
- * and what another annotator has differently, as changes of it.
+ * Moderate mode, one sentence: the adjudicated version in the middle of attention, and how every
+ * annotator stands to it.
  *
- *   left    the sentence as the merged version has it now, with the changes still open drawn on
- *           it in colour, as a proposed change is drawn anywhere in the page
- *   right   the other annotator's own annotation, to read beside it; it can be made the base
- *   below   the changes, one by one: taken (the other's change is applied), left (the base stays),
- *           or decided in the moderator's own words (a model is told what the moderator wants and
- *           proposes the change, which is applied when the moderator agrees)
+ *   main    the sentence as the adjudicated (merged) version has it now: what a model adjudicating
+ *           suggests, or the base while nothing was decided. Three colours: what every annotator
+ *           shares is plain; what this version has and not every annotator has is coloured (the
+ *           choice made here); what an annotator has and this version does not is grey (not taken)
+ *   side    the annotators' own annotations, to read beside it; another one can be made the base
+ *   below   the differences, one by one, each with who has it: taken (the change is applied), left
+ *           (the version stays), or decided in the moderator's own words (a model proposes the
+ *           change for them). What was changed away from the base is listed apart: it can be put back
  *
- * The changes come from the page's Python (bridge/iaa.py `changes`), worked out against the merged
- * version as it is now: one that was taken is gone, and what the moderator changed by hand in the
- * expert mode is compared like the rest. A sentence is done when no change is open.
+ * Everything comes from the page's Python (sp_bridge `iaa_overview`), worked out against the
+ * adjudicated version as it is now: a difference that was taken is gone, and what the moderator
+ * changed by hand in the expert mode is compared like the rest. Pointing at a difference marks its
+ * lines in the main view. A sentence is done when no difference is open. A model can adjudicate a
+ * sentence again: what it decided is opened and asked once more.
  */
 
-import { h, clear, toast } from '../../infra/dom.js';
+import { h, clear, toast, download } from '../../infra/dom.js';
 import { S, render, selectItem, sentenceGraph } from '../../state/session.js';
 import { runPanel, applyPanel } from '../../state/panel.js';
 import { py } from '../../infra/py.js';
@@ -23,7 +27,7 @@ import { setMode } from '../../state/modes.js';
 import { t } from '../../i18n/index.js';
 import { ui, session, update, SCORES, COMPARE, CHANGE, pct, total, hash, resultText, baseOf, othersOf, otherOf, closedOf, ordered, differing, pendingAt } from './state.js';
 import { take } from './work.js';
-import { adjudicate, reviewAgain, dismiss } from './adjudicate.js';
+import { adjudicate, adjudicateAgain, reviewAgain, dismiss } from './adjudicate.js';
 
 const busy = () => Boolean(ui.busy) || S.running > 0 || ui.asking !== null || Boolean(ui.hint?.busy);
 const again = () => { ui.drawn = ''; render(); };
@@ -62,17 +66,17 @@ function reopen(i, key) {
 }
 
 /** What the model that words a decision is told about the difference, before the moderator's own words. */
-const about = (it, other) => `Two annotators annotated this sentence differently in one place (${it.kind}${it.where ? `: ${it.where}` : ''}). `
-  + `The graph as it is now has: ${it.base ?? 'nothing there'}. Annotator ${other} has: ${it.other ?? 'nothing there'}. `
+const about = (it) => `Two annotators annotated this sentence differently in one place (${it.kind}${it.where ? `: ${it.where}` : ''}). `
+  + `The graph as it is now has: ${it.base ?? 'nothing there'}. Annotator ${it.who.join(', ')} has: ${it.other ?? 'nothing there'}. `
   + 'The adjudicator decides this one place as follows; change only what that takes, and nothing else of the sentence:';
 
 /** The moderator's own words about a difference go to the model, which proposes the change. */
-async function askOwn(i, it, other, text) {
+async function askOwn(i, it, text) {
   if (!text || busy()) return;
   ui.hint = { i, key: it.key, text, busy: true, proposal: null, err: '' };
   again();
   try {
-    const r = await runPanel(CHANGE, i, `${about(it, other)}\n${text}`);
+    const r = await runPanel(CHANGE, i, `${about(it)}\n${text}`);
     const changes = Array.isArray(r?.output?.changes) ? r.output.changes : [];
     Object.assign(ui.hint, { busy: false, proposal: { summary: r?.output?.summary || '', changes } });
   } catch (e) {
@@ -104,19 +108,19 @@ async function applyOwn(i, it) {
 }
 
 /** The box where a difference is decided in the moderator's own words, and what the model proposes for them. */
-function ownBox(i, it, other, hint) {
+function ownBox(i, it, hint) {
   const input = h('input', { type: 'text', class: 'md-own-text', value: hint.text || '', placeholder: t('moOwnPlaceholder'), disabled: hint.busy });
   input.addEventListener('input', () => { hint.text = input.value; });
   input.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { ui.hint = null; again(); }
-    if (e.key === 'Enter') { e.preventDefault(); askOwn(i, it, other, input.value.trim()); }
+    if (e.key === 'Enter') { e.preventDefault(); askOwn(i, it, input.value.trim()); }
   });
   const p = hint.proposal;
   setTimeout(() => { if (input.isConnected && !hint.busy && !p) input.focus(); });
   return h('div', { class: 'md-own-box' },
     h('div', { class: 'row' }, input,
-      h('button', { class: 'btn sm md-own-ask', disabled: hint.busy, text: t('moOwnAsk'), onclick: () => askOwn(i, it, other, input.value.trim()) }),
+      h('button', { class: 'btn sm md-own-ask', disabled: hint.busy, text: t('moOwnAsk'), onclick: () => askOwn(i, it, input.value.trim()) }),
       h('button', { class: 'btn sm ghost', disabled: hint.busy, text: t('cancel'), onclick: () => { ui.hint = null; again(); } })),
     hint.busy ? h('div', { class: 'loading' }, h('span', { class: 'spinner sm' }), t('fxThinking')) : null,
     hint.err ? h('div', { class: 'err', text: hint.err }) : null,
@@ -131,13 +135,23 @@ function ownBox(i, it, other, hint) {
 // ------------------------------------------------------------------ what is shown
 
 /** One difference: what the base has and what the other has, the change that takes the other's, and the three ways to decide it. */
-function changeItem(s, i, it, other) {
+/** Pointing at a difference marks the lines of the main view that name its nodes. */
+function lightItem(it, on) {
+  const vars = new Set(it.changes.flatMap((c) => Object.values(c)).filter((v) => typeof v === 'string' && /^(s\d+\w*|new\d*-\S+)$/.test(v)));
+  document.querySelectorAll('.md-main .md-line').forEach((ln) => {
+    ln.classList.toggle('lit', on && ln.textContent.split(/[^\w-]+/).some((w) => vars.has(w)));
+  });
+}
+
+function changeItem(s, i, it) {
+  const other = it.who.join(', ');
   const how = closedOf(s, i)[it.key];
   const hint = ui.hint?.i === i && ui.hint.key === it.key ? ui.hint : null;
   const note = s.notes?.[i]?.[it.key];
   const side = (x) => h('span', { class: x === null || x === undefined ? 'note' : '', text: x ?? t('moNothing') });
-  return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': it.kind },
+  return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': it.kind, onmouseenter: () => lightItem(it, true), onmouseleave: () => lightItem(it, false) },
     h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }),
+      h('span', { class: 'md-by', text: other }),
       it.where ? h('span', { class: 'md-where', text: it.where }) : null,
       h('span', { class: 'md-old' }, side(it.base)), h('span', { class: 'note', text: '→' }), h('span', { class: 'md-new' }, side(it.other))),
     it.changes.length ? h('div', { class: 'change-list md-ops' }, it.changes.map((c) => h('div', { class: 'change-op note', text: changeLine(c) }))) : null,
@@ -150,57 +164,76 @@ function changeItem(s, i, it, other) {
         h('button', { class: 'btn sm primary md-accept', disabled: busy() || !it.changes.length, text: t('moAccept', { who: other }), onclick: () => accept(i, [it]) }),
         h('button', { class: 'btn sm md-refuse', disabled: busy(), text: t('moRefuse'), onclick: () => refuse(i, [it]) }),
         h('button', { class: 'btn sm md-own', disabled: busy(), text: t('moOwnWords'), onclick: () => { ui.hint = { i, key: it.key, text: '', busy: false, proposal: null, err: '' }; again(); } })),
-    hint ? ownBox(i, it, other, hint) : null);
+    hint ? ownBox(i, it, hint) : null);
 }
 
-/** The other's changes: those still open (taken or left all at once, if one likes), then those decided. */
-function changesBlock(s, i, d, other) {
+/** The differences: those still open (taken or left all at once, if one likes), those decided, and what was changed away from the base. */
+function changesBlock(s, i, items, away) {
   const closed = closedOf(s, i);
-  const open = d.items.filter((x) => !closed[x.key]);
-  const done = d.items.filter((x) => closed[x.key]);
+  const open = items.filter((x) => !closed[x.key]);
+  const done = items.filter((x) => closed[x.key]);
   const taking = open.filter((x) => x.changes.length);
+  const asked = (s.log?.[i] || []).length > 0;
   return h('section', { class: 'md-changes' },
     h('div', { class: 'row md-changes-head' },
-      h('h4', { class: 'fx-h', text: t('moChanges', { who: other, n: open.length }) }),
+      h('h4', { class: 'fx-h', text: t('moChanges', { n: open.length }) }),
       h('span', { class: 'spacer' }),
-      open.some((x) => x.changes.length) ? h('button', { class: 'btn sm primary md-auto', disabled: busy(), title: t('moAutoTitle'), text: t('moAuto'), onclick: () => adjudicate([i]) }) : null,
+      !asked && open.some((x) => x.changes.length) ? h('button', { class: 'btn sm primary md-auto', disabled: busy(), title: t('moAutoTitle'), text: t('moAuto'), onclick: () => adjudicate([i]) }) : null,
+      asked ? h('button', { class: 'btn sm md-auto-again', disabled: busy(), title: t('moAutoAgainTitle'), text: t('moAutoAgain', { n: (s.rounds?.[i] || 1) + 1 }), onclick: () => adjudicateAgain(i) }) : null,
       open.length > 1 ? h('button', { class: 'btn sm md-accept-all', disabled: busy() || !taking.length, text: t('moAcceptAll', { n: taking.length }), onclick: () => accept(i, taking) }) : null,
       open.length > 1 ? h('button', { class: 'btn sm md-refuse-all', disabled: busy(), text: t('moRefuseAll'), onclick: () => refuse(i, open) }) : null),
-    open.length ? h('ul', { class: 'md-change-list' }, open.map((it) => changeItem(s, i, it, other)))
-      : h('div', { class: 'md-same md-done', text: t(d.items.length ? 'moAllDecided' : 'moNoDifferences') }),
+    open.length ? h('ul', { class: 'md-change-list' }, open.map((it) => changeItem(s, i, it)))
+      : h('div', { class: 'md-same md-done', text: t(items.length ? 'moAllDecided' : 'moNoDifferences') }),
     done.length ? h('details', { class: 'md-closed', open: done.length < 4 }, h('summary', { text: t('moDecided', { n: done.length }) }),
-      h('ul', { class: 'md-change-list' }, done.map((it) => changeItem(s, i, it, other)))) : null);
+      h('ul', { class: 'md-change-list' }, done.map((it) => changeItem(s, i, it)))) : null,
+    away.length ? h('details', { class: 'md-away' }, h('summary', { text: t('moAway', { who: baseOf(s, i), n: away.length }) }),
+      h('ul', { class: 'md-change-list' }, away.map((it) => h('li', { class: 'md-was', 'data-kind': it.kind, onmouseenter: () => lightItem(it, true), onmouseleave: () => lightItem(it, false) },
+        h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }), it.where ? h('span', { class: 'md-where', text: it.where }) : null,
+          h('span', { class: 'md-new', text: it.base ?? t('moNothing') }), h('span', { class: 'note', text: '←' }), h('span', { class: 'md-old', text: it.other ?? t('moNothing') })),
+        h('div', { class: 'row md-acts' }, h('button', { class: 'btn sm md-back', disabled: busy() || !it.changes.length, text: t('moPutBack', { who: baseOf(s, i) }), onclick: () => accept(i, [it]) })))))) : null);
 }
 
-const marked = (list) => list.map((ln) => h('span', { class: 'md-line' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
+const AD = { del: 'ad-sug', add: 'ad-not', chg: 'ad-not' };
+const coloured = (list) => list.map((ln) => h('span', { class: `md-line${ln.some((x) => x.m) ? ' differs' : ''}` }, ln.map((x) => (x.m ? h('span', { class: AD[x.m] || '', text: x.t }) : x.t))));
+const prLink = (who) => (who?.url ? h('a', { href: who.url, target: '_blank', rel: 'noopener', class: 'note', text: who.number ? t('moOpenPr', { n: who.number }) : t('moBranch', { name: who.branch || who.name }) }) : null);
 
-/** The base: the merged version's sentence now, with the changes still open drawn on it in colour. */
-function baseColumn(s, i, g, pv, other, open) {
+/** The main view: the adjudicated version's sentence now, in three colours (shared, chosen here, not taken). */
+function mainColumn(s, i, g, ov) {
   const base = baseOf(s, i);
-  const who = s.annotators.find((x) => x.name === base);
-  const text = pv ? [marked(pv.lines), '\n', pv.doc_lines ? marked(pv.doc_lines) : h('span', { class: 'md-line', text: g?.document || '' })]
+  const text = ov.lines ? [coloured(ov.lines), '\n', ov.doc_lines ? coloured(ov.doc_lines) : h('span', { class: 'md-line', text: g?.document || '' })]
     : `${g?.penman || ''}\n\n${g?.document || ''}`;
-  return h('section', { class: 'md-col md-base' },
-    h('header', { class: 'row' }, h('span', { class: 'badge md-base-badge', text: t('moBase') }), h('strong', { class: 'md-who', text: base }),
-      who?.url ? h('a', { href: who.url, target: '_blank', rel: 'noopener', class: 'note', text: who.number ? t('moOpenPr', { n: who.number }) : t('moBranch', { name: who.branch || who.name }) }) : null,
-      s.taken[i]?.edited ? h('span', { class: 'note', text: t('moChanged') }) : null),
-    h('pre', { class: `code md-text${pv ? ' penman-preview' : ''}` }, text),
-    open ? h('div', { class: 'note md-legend' }, h('span', { class: 'mk-add', text: t('moLegendAdd', { who: other }) }), ' · ',
-      h('span', { class: 'mk-del', text: t('moLegendDel', { who: other }) }), ' · ', h('span', { class: 'mk-chg', text: t('moLegendChg') })) : null);
+  const only = h('input', { type: 'checkbox', class: 'md-only', checked: Boolean(ui.only) });
+  only.addEventListener('change', () => { ui.only = only.checked; again(); });
+  return h('section', { class: 'md-col md-base md-main' },
+    h('header', { class: 'row' }, h('strong', { class: 'md-main-title', text: t((s.log?.[i] || []).length ? 'moMainModel' : 'moMain') }),
+      h('span', { class: 'badge md-base-badge', text: t('moBase') }), h('span', { class: 'md-who', text: base }), prLink(s.annotators.find((x) => x.name === base)),
+      s.taken[i]?.edited ? h('span', { class: 'note', text: t('moChanged') }) : null,
+      h('span', { class: 'spacer' }), ov.lines ? h('label', { class: 'note md-only-label' }, only, t('moOnlyDiff')) : null),
+    h('pre', { class: `code md-text${ov.lines ? ' penman-preview' : ''}${ui.only ? ' only-diff' : ''}` }, text),
+    ov.lines ? h('div', { class: 'note md-legend' }, h('span', { text: t('moLegendShared') }), ' · ',
+      h('span', { class: 'ad-sug', text: t('moLegendSug') }), ' · ', h('span', { class: 'ad-not', text: t('moLegendNot') })) : null);
 }
 
-/** The other annotator's own annotation, read beside the base (its paired nodes under the base's names). */
-function otherColumn(s, i, d, other) {
+/** The annotators' own annotations, read beside the main view: the one compared open, the rest folded. */
+function otherColumn(s, i, ov, other) {
   const who = s.annotators.find((x) => x.name === other);
   const others = othersOf(s, i);
+  const own = (n) => `${ov.text[n]?.graph || ''}\n\n${ov.text[n]?.document || ''}`;
   const pick = others.length > 1 ? h('select', { class: 'md-against', onchange: (e) => { update((x) => { x.against = e.target.value; }); ui.detail = null; again(); } },
     others.map((n) => h('option', { value: n, text: n, selected: n === other }))) : h('strong', { class: 'md-who', text: other });
   return h('section', { class: 'md-col md-other' },
-    h('header', { class: 'row' }, pick,
-      who?.url ? h('a', { href: who.url, target: '_blank', rel: 'noopener', class: 'note', text: who.number ? t('moOpenPr', { n: who.number }) : t('moBranch', { name: who.branch || who.name }) }) : null,
+    h('header', { class: 'row' }, pick, prLink(who),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn sm md-use', disabled: busy() || !ui.summary.sentences[i].has[other], title: t('moUseTitle'), text: t('moUse', { who: other }), onclick: () => take(i, other) })),
-    h('pre', { class: 'code md-text', text: `${d.text.graph}\n\n${d.text.document}` }));
+    h('pre', { class: 'code md-text', text: own(other) }),
+    ov.names.filter((n) => n !== other).map((n) => h('details', { class: 'md-own-of' }, h('summary', { text: t('moOwnOf', { who: n }) }), h('pre', { class: 'code md-text', text: own(n) }))));
+}
+
+/** Everything decided for the document so far, as a file: for comparing a model's adjudication with a person's. */
+function exportLog() {
+  const s = session();
+  download(`${String(S.doc).replace(/\.[^.]+$/, '')}.adjudication.json`, JSON.stringify({ document: S.doc, annotators: s.annotators.map((a) => a.name), base: s.base,
+    taken: s.taken, closed: s.closed || {}, log: s.log || {}, rounds: s.rounds || {}, points: s.points || {}, notes: s.notes || {} }, null, 2), 'application/json');
 }
 
 // ------------------------------------------------------------------ what a model adjudicating decided, and what it still doubts
@@ -214,9 +247,10 @@ function decisions(s, i) {
   return h('details', { class: 'md-log', open: log.length < 6 }, h('summary', { text: t('moLog', { n: log.length, model: log[log.length - 1].model || '' }) }),
     h('table', { class: 'legend md-table' }, h('thead', {}, h('tr', {}, [t('moLogStage'), t('moLogWhere'), t('moLogOptions'), t('moLogChoice'), t('moLogWhy')].map((x) => h('th', { text: x })))),
       h('tbody', {}, log.map((e) => h('tr', { class: `md-log-${e.how}` },
-        h('td', { class: 'note', text: t(`moStage.${e.stage}`) }), h('td', { text: e.where || t(`moKind.${e.kind}`) }),
+        h('td', { class: 'note', text: `${e.round > 1 ? `#${e.round} ` : ''}${t(`moStage.${e.stage}`)}` }), h('td', { text: e.where || t(`moKind.${e.kind}`) }),
         h('td', { class: 'note', text: [`${t('moCurrent')}: ${e.current ?? t('moNothing')}`, ...e.options.map((o) => `${o.who.join(', ')}: ${o.value ?? t('moNothing')}`)].join(' · ') }),
-        h('td', { class: 'md-log-choice', text: chosen(e) }), h('td', { class: 'note', text: `${e.why}${e.should ? ` → ${e.should}` : ''}` }))))));
+        h('td', { class: 'md-log-choice', text: chosen(e) }), h('td', { class: 'note', text: `${e.why}${e.should ? ` → ${e.should}` : ''}` }))))),
+    h('button', { class: 'btn sm link md-export-log', text: t('moExportLog'), onclick: exportLog }));
 }
 
 /** What the reviews of the adjudicated sentence pointed out: a few places that may still be wrong. */
@@ -309,7 +343,7 @@ export async function drawMain(el) {
   if (ui.detail?.key !== key) {
     try {
       const differs = !info.same && Boolean(other);
-      const [d, g, keys] = await Promise.all([differs ? py('iaa_changes', { i, other }) : { items: [], text: { graph: '', document: '' } },
+      const [d, g, keys] = await Promise.all([differs ? py('iaa_overview', { i }) : { names: [], items: [], text: {}, lines: null, doc_lines: null },
         sentenceGraph(i).catch(() => null), differs ? py('iaa_keys', { i, base: baseOf(s, i) }) : []]);
       if (S.item !== i || S.mode !== 'moderate') return;
       ui.detail = { key, d, g };
@@ -335,7 +369,11 @@ export async function drawMain(el) {
   const { d, g } = ui.detail;
   const now = session();
   const closed = closedOf(now, i);
-  const open = d.items.filter((x) => !closed[x.key]);
+  // a difference only the base has is what the version was changed away from: it is not one to decide
+  const base = baseOf(now, i);
+  const items = d.items.filter((x) => x.who.some((w) => w !== base));
+  const away = d.items.filter((x) => !items.includes(x));
+  const open = items.filter((x) => !closed[x.key]);
   // the changes still open, tried together on the sentence: drawn in colour; one that cannot be made says why
   const ops = open.flatMap((x) => x.changes.map((c) => ({ c, x })));
   const shown = `${key}|${open.map((x) => x.key).join('§')}`;
@@ -357,11 +395,11 @@ export async function drawMain(el) {
     h('div', { class: 'fx-title' }, h('strong', { text: t('moSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
     h('div', { class: 'fx-sentence', text: S.desc.doc.sents[i]?.text || '' }),
     h('div', { class: info.same ? 'md-same' : 'note', text: info.same ? t('moAllSame') : !f || f.f === null ? t('moNoGraph') : t('moDiffer', { f: pct(f.f) }) }),
-    info.same ? null : h('div', { class: 'md-cols' }, baseColumn(now, i, g, pv, other, open.length), otherColumn(now, i, d, other)),
-    info.same ? null : changesBlock(now, i, d, other),
+    info.same ? null : h('div', { class: 'md-cols' }, mainColumn(now, i, g, d), otherColumn(now, i, d, other)),
+    info.same ? null : changesBlock(now, i, items, away),
     info.same ? null : decisions(now, i),
     info.same ? null : reviewPoints(now, i),
-    info.same || !d.items.length ? null : remarks(now, i, unsettled),
+    info.same || !items.length ? null : remarks(now, i, unsettled),
     result(now, i, g, info.same ? 0 : open.length),
     h('div', { class: 'row md-nav' }, h('button', { class: 'btn', disabled: i === 0, text: t('moPrev'), onclick: () => selectItem(i - 1) }),
       h('button', { class: 'btn primary md-next', text: t('moNext'), disabled: !unsettled.some((x) => x !== i), onclick: next })));

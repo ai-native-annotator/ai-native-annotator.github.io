@@ -1,6 +1,6 @@
 /**
  * Document-level relations (modal, temporal, coref) as a person reads them: by group, each end
- * as its words. With `edit`, a relation's label can be changed, a relation removed, and a new one
+ * as its variable and its words (a modal relation's: its variable and concept). With `edit`, a relation's label can be changed, a relation removed, and a new one
  * added (bridge/relations.py).
  *
  *   relationsBlock(g)             one sentence's relations; a new one is between nodes of this and
@@ -36,12 +36,18 @@ let nodes = null;
 const groupName = (group) => (t(`fxGroup.${group}`) === `fxGroup.${group}` ? group : t(`fxGroup.${group}`));
 const isNode = (v) => /^s\d+[A-Za-z]/.test(String(v));
 
-/** One end of a document-level relation as a person reads it: its words, and its sentence when it is another. */
-function endChip(v, text, here) {
+/**
+ * One end of a document-level relation as a person reads it and can point at it: its variable,
+ * then its words (`concept` given: its concept instead, as a modal relation's event is named), and
+ * its sentence when it is another.
+ */
+function endChip(v, text, here, concept = '') {
   const m = /^s(\d+)[A-Za-z]/.exec(v);
   if (!m) return h('span', { class: 'fx-end const', text: t(`fxConst.${v}`) === `fxConst.${v}` ? v : t(`fxConst.${v}`) });
   const n = Number(m[1]);
-  return h('span', { class: 'fx-end', title: v, 'data-var': v }, `「${text}」`, n !== here ? h('sub', { text: t('fxOtherSent', { n }) }) : null);
+  return h('span', { class: 'fx-end', title: concept ? `${v} / ${concept}「${text}」` : v, 'data-var': v },
+    h('span', { class: 'fx-end-var', text: v }), concept ? h('span', { class: 'fx-end-concept', text: ` / ${concept}` }) : `「${text}」`,
+    n !== here ? h('sub', { text: t('fxOtherSent', { n }) }) : null);
 }
 
 async function relationChanged(fn) {
@@ -58,15 +64,17 @@ async function relationChanged(fn) {
  * menu when it can be changed) and, when it can, the button that removes it. `here`: the sentence
  * on screen (an end in another sentence says which); null when the row says its own sentence.
  */
-function relationRow(r, index, { edit, here, onHover, onJump }) {
+function relationRow(r, index, { edit, here, onHover, onJump, conceptOf }) {
+  // a modal relation's ends are named by their concepts: the strength is of that event
+  const concept = (v) => (r.group === 'modal' && conceptOf ? conceptOf(v) || '' : '');
   const i = index - 1;
   const own = edit && r.origin;
   const label = own ? h('select', { class: 'fx-rel-label' },
     [...new Set([...(LABELS[r.group] || []), r.rel])].map((x) => h('option', { value: x, text: x, selected: x === r.rel }))) : h('span', { class: 'fx-rel-label', text: r.rel });
   if (own) label.addEventListener('change', () => relationChanged(() => py('change_doc_relation', { i, origin: r.origin, relation: label.value })));
-  const row = h('div', { class: 'fx-rel', 'data-a': r.a, 'data-b': r.b },
+  const row = h('div', { class: 'fx-rel', 'data-a': r.a, 'data-b': r.b, 'data-group': r.group },
     here === null ? h('button', { class: 'btn sm link fx-rel-at', title: t('fxGoSent', { n: index }), text: t('fxOtherSent', { n: index }), onclick: () => onJump?.(i) }) : null,
-    endChip(r.a, r.a_text, here ?? index), label, endChip(r.b, r.b_text, here ?? index),
+    endChip(r.a, r.a_text, here ?? index, concept(r.a)), label, endChip(r.b, r.b_text, here ?? index, concept(r.b)),
     own ? h('button', { class: 'btn sm ghost fx-rel-del', title: t('fxDelete'), text: '✕',
       onclick: () => relationChanged(() => py('change_doc_relation', { i, origin: r.origin })) })
       : edit ? h('span', { class: 'note', text: t('fxFromEvent') }) : null);
@@ -77,20 +85,26 @@ function relationRow(r, index, { edit, here, onHover, onJump }) {
   return row;
 }
 
-/** The sentence's document-level relations, by group, each end as words; with `edit`, they can be changed. */
-export function relationsBlock(g, { edit = false, onHover = null } = {}) {
+/**
+ * The sentence's document-level relations, by group, each end as its variable and words; with
+ * `edit`, they can be changed. `groups`: only these groups (the whole document shows a sentence's
+ * modal relations with it, and the others after all the sentences).
+ */
+export function relationsBlock(g, { edit = false, onHover = null, groups = null } = {}) {
   const i = g.index - 1;
-  const rows = GROUPS.concat([...new Set(g.doc.map((r) => r.group))].filter((x) => !GROUPS.includes(x))).map((group) => {
+  const conceptOf = (v) => g.nodes.find((n) => n.var === v)?.concept;
+  const shown = groups || GROUPS.concat([...new Set(g.doc.map((r) => r.group))].filter((x) => !GROUPS.includes(x)));
+  const rows = shown.map((group) => {
     const rs = g.doc.filter((r) => r.group === group);
     if (!rs.length) return null;
     return h('div', { class: 'fx-rel-group' },
       h('div', { class: 'fx-rel-name', text: groupName(group) }),
-      h('div', {}, rs.map((r) => relationRow(r, g.index, { edit, here: g.index, onHover }))));
+      h('div', {}, rs.map((r) => relationRow(r, g.index, { edit, here: g.index, onHover, conceptOf }))));
   }).filter(Boolean);
-  return h('div', { class: 'fx-rels' }, rows.length ? rows : h('div', { class: 'note', text: t('fxDocNone') }), edit ? addRelation(i) : null);
+  return h('div', { class: 'fx-rels' }, rows.length ? rows : h('div', { class: 'note', text: t('fxDocNone') }), edit ? addRelation(i, groups || GROUPS) : null);
 }
 
-function addRelation(i) {
+function addRelation(i, groups = GROUPS) {
   const box = h('div', { class: 'fx-rel-form' });
   const details = h('details', { class: 'fx-rel-add' }, h('summary', { text: t('fxAddRel') }), box);
   details.addEventListener('toggle', async () => {
@@ -99,8 +113,8 @@ function addRelation(i) {
     if (nodes?.key !== key) nodes = { key, list: await py('doc_nodes', { i }).catch(() => []) };
     const ends = () => h('select', {}, h('option', { value: '', text: t('fxPick') }),
       CONSTANTS.map((c) => h('option', { value: c, text: t(`fxConst.${c}`) })),
-      nodes.list.map((n) => h('option', { value: n.var, text: `「${n.text}」${n.sentence !== i + 1 ? ` ${t('fxOtherSent', { n: n.sentence })}` : ''}` })));
-    const group = h('select', {}, GROUPS.map((x) => h('option', { value: x, text: t(`fxGroup.${x}`) })));
+      nodes.list.map((n) => h('option', { value: n.var, text: `${n.var}「${n.text}」${n.sentence !== i + 1 ? ` ${t('fxOtherSent', { n: n.sentence })}` : ''}` })));
+    const group = h('select', {}, groups.map((x) => h('option', { value: x, text: t(`fxGroup.${x}`) })));
     const label = h('select', {});
     const fill = () => label.replaceChildren(...LABELS[group.value].map((x) => h('option', { value: x, text: x })));
     group.addEventListener('change', fill);
@@ -120,7 +134,7 @@ function addRelation(i) {
 /** A node as a person picks it: its words, else its concept (Chinese words without spaces between characters). */
 const nodeText = (n) => {
   const words = S.desc?.doc?.lang === 'zh' ? String(n.words || '').replace(/ /g, '') : String(n.words || '');
-  return words ? `「${words}」` : `(${n.concept})`;
+  return words ? `${n.var}「${words}」` : `${n.var} (${n.concept})`;
 };
 
 /**

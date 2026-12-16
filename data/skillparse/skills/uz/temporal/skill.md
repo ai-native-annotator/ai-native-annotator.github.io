@@ -18,6 +18,10 @@ Each relation is
 child is <label> the parent": `before`, `after`, `overlap`, `contained`, `depends-on`. So
 `(A :after B)` means B happened after A, and the earlier of two events is the source of `after`.
 
+- **A definite order where there is one**: when the text, the tenses or what the events are (a
+  cause and its result, a plan and its carrying out, one step and the next) show which of two
+  comes first, write `before` or `after`. `overlap` is only for two that really hold at the
+  same time, or when nothing at all tells their order: it is not the label to fall back on.
 - **Complete**: every event and every time expression of the current sentence gets exactly one
   parent. Leaving one out is an error.
 - **Only this sentence and its context**: the child is always a node of the current sentence;
@@ -45,8 +49,8 @@ child is <label> the parent": `before`, `after`, `overlap`, `contained`, `depend
 - **Across sentences**: a report or claim about an earlier incident is `after` it; an event
   retelling an earlier one is `overlap` it; anything else new is `document-creation-time`
   `before`. Relate to the current or the previous sentence, never to an unrelated event far back.
-- **The other events of the sentence chain**: each takes the event just before it (`overlap`
-  unless the text orders them). Converbs order their events: `-ib` 'and then' and `-gach`,
+- **The other events of the sentence chain**: each takes the event just before it (`before` or `after` whenever the text or the events themselves give an
+  order; `overlap` only when they hold at the same time). Converbs order their events: `-ib` 'and then' and `-gach`,
   `-gandan keyin` 'after' make the earlier event the source of `after`; `-guncha`, `-gandan
   oldin` 'before' the reverse; `-ganda`, `-ayotganda` 'when, while' `overlap`. A result is
   `after` its cause; reported content takes the reporting verb (`before` for past content);
@@ -61,6 +65,10 @@ child is <label> the parent": `before`, `after`, `overlap`, `contained`, `depend
 There is no Uzbek gold annotation: `search_annotations` returns nothing for Uzbek. To check a
 rule, call `search_guidelines` with keywords: it returns the matching sections of the UMR
 guidelines.
+
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
 
 ## Input
 

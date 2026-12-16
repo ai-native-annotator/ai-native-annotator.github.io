@@ -331,8 +331,8 @@ async function stepThrough(page, max = 80) {
 
   // the toolbar switches the model of the agent steps; each step says which model wrote it
   const opts = await page.$$eval('#model-pick option', (e) => e.map((x) => x.value));
-  check('the toolbar offers Anthropic (Haiku default, Sonnet, Opus, Fable) and OpenAI (Luna, Terra, Sol, Astra), cheap to strong',
-    opts.join(',') === 'haiku,sonnet,opus,fable,luna,terra,sol,astra' && (await page.$eval('#model-pick', (e) => e.value)) === 'haiku', opts.join(','));
+  check('the toolbar offers Anthropic (Haiku default, Sonnet, Opus, Fable) and OpenAI (Luna, Terra, Sol, 6.2 Sol, Astra), cheap to strong',
+    opts.join(',') === 'haiku,sonnet,opus,fable,luna,terra,sol,sol62,astra' && (await page.$eval('#model-pick', (e) => e.value)) === 'haiku', opts.join(','));
   await page.selectOption('#model-pick', 'sonnet');
   await page.click('.tree li:has(.sk:text-is("predicate")) >> nth=0');
   await page.click('.tab:text-is("输出")');

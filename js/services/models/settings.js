@@ -26,6 +26,7 @@ export const MODEL_CHOICES = [
   { id: 'luna', label: 'GPT-6 Luna', maker: 'openai', openai: 'gpt-6-luna', openrouter: 'openai/gpt-6-luna' },
   { id: 'terra', label: 'GPT-6.1 Terra', maker: 'openai', openai: 'gpt-6.1-terra', openrouter: 'openai/gpt-6.1-terra' },
   { id: 'sol', label: 'GPT-6.1 Sol', maker: 'openai', openai: 'gpt-6.1-sol', openrouter: 'openai/gpt-6.1-sol' },
+  { id: 'sol62', label: 'GPT-6.2 Sol', maker: 'openai', openai: 'gpt-6.2-sol', openrouter: 'openai/gpt-6.2-sol' },
   { id: 'astra', label: 'GPT-6 Astra', maker: 'openai', openai: 'gpt-6-astra', openrouter: 'openai/gpt-6-astra' },
 ];
 

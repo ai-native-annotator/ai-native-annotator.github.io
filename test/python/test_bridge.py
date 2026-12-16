@@ -47,6 +47,14 @@ def concepts(i):
     return {n["var"]: n["concept"] for n in call("graph", i=i)["nodes"]}
 
 
+
+def iaa_changes(i, other):
+    """What `other` has differently in sentence i, out of the overview of all annotators."""
+    ov = call("iaa_overview", i=i)
+    return {"items": [{k: v for k, v in it.items() if k != "who"} for it in ov["items"] if other in it["who"]],
+            "text": ov["text"][other]}
+
+
 class Documents(unittest.TestCase):
     def test_a_text_becomes_one_sentence_per_line_in_its_language(self):
         zh = call("import_doc", name="t_zh", text="他来了。\n\n我走了。\n", fmt="txt-lines")
@@ -390,7 +398,7 @@ class OwnToolCalls(unittest.TestCase):
     def test_the_tools_are_listed_once_each_with_their_parameters(self):
         loaded("tools_listed")
         specs = {s["name"]: s for s in call("tool_specs")}
-        self.assertLessEqual({"propbank_lookup", "search_annotations", "search_guidelines"}, set(specs))
+        self.assertLessEqual({"propbank_lookup", "search_annotations", "search_guidelines", "umr_specification"}, set(specs))
         self.assertEqual(specs["propbank_lookup"]["parameters"]["required"], ["lemmas", "language"])
         self.assertNotIn("ctx", specs["search_annotations"]["parameters"]["properties"])
 
@@ -402,6 +410,72 @@ class OwnToolCalls(unittest.TestCase):
         self.assertEqual(call("sentence_tools", i=0), before)
         with self.assertRaises(local_bridge.BridgeError):
             call("call_tool", name="no_such_tool", args={})
+
+
+class Specification(unittest.TestCase):
+    """The UMR specification as a tool: by chapter, and searched by label."""
+
+    def test_the_specification_is_a_tool_of_every_agent_skill(self):
+        loaded("spec_listed")
+        specs = {s["name"]: s for s in call("tool_specs")}
+        self.assertIn("umr_specification", specs)
+        self.assertEqual(specs["umr_specification"]["parameters"]["required"], [])
+        r = call("panel_start", name="global_change", i=0, comment="is a crater a named entity?")
+        self.assertIn("umr_specification", {t["name"] for t in r["tools"]})
+
+    def test_with_nothing_asked_it_lists_its_chapters(self):
+        loaded("spec_chapters")
+        text = call("call_tool", name="umr_specification", args={})
+        for title in ("Specification sheet", "UMR Relations & Rolesets", "Abstract -91 Rolesets", "Abstract Concepts", "Named Entities",
+                      "Aspect Annotation", "Modal Annotation", "Nonprototypical Predication", "Discourse Relations", "Document-Level Annotation"):
+            self.assertIn(title, text)
+
+    def test_a_chapter_is_given_whole_and_a_long_one_as_its_entries(self):
+        loaded("spec_chapter")
+        named = call("call_tool", name="umr_specification", args={"chapter": "named entities"})
+        self.assertIn("- `volcano`", named)
+        self.assertIn("`geo-political-entity`", named)
+        roles = call("call_tool", name="umr_specification", args={"chapter": "2"})
+        self.assertIn("these are its entries", roles)
+        self.assertIn("- `:affectee`", roles)
+        self.assertIn("No chapter", call("call_tool", name="umr_specification", args={"chapter": "phonology"}))
+
+    def test_a_label_is_found_with_its_definition_and_a_type_that_is_not_there_is_not(self):
+        loaded("spec_search")
+        found = call("call_tool", name="umr_specification", args={"keywords": [":affectee"], "max_results": 1})
+        self.assertIn("`:affectee`", found.split("\n## 1.")[1].split("\n")[0])
+        self.assertIn("**Definition**", found)
+        place = call("call_tool", name="umr_specification", args={"chapter": "named", "keywords": ["volcano"]})
+        self.assertIn("## 1. `place`", place)
+        self.assertIn("No entry", call("call_tool", name="umr_specification", args={"chapter": "named", "keywords": ["crater"]}))
+        before = call("call_tool", name="umr_specification", args={"chapter": "document", "keywords": [":before"], "max_results": 1})
+        self.assertIn("occurs *before*", before)
+
+    def test_the_guidelines_are_the_revised_ones(self):
+        loaded("spec_guidelines")
+        text = call("call_tool", name="search_guidelines", args={"keywords": ["modal-strength", "full-affirmative"]})
+        self.assertIn("full-affirmative", text)
+        self.assertNotIn("FullAff", text)
+
+
+class Assistant(unittest.TestCase):
+    """Expert mode's chat skill: it may answer, is given the conversation so far, and returns notes."""
+
+    def test_it_is_given_the_conversation_and_answers_changes_or_notes(self):
+        loaded("assistant")
+        r = call("panel_start", name="global_change", i=0, comment="Selected in sentence 1 (UMR): (s1d / die-01\n\nwhy 01?",
+                 given={"history": "Person: is die-01 right?\nAssistant: yes."})
+        self.assertEqual(sorted(r["schema"]["properties"]), ["answer", "changes", "notes", "summary"])
+        self.assertIn("### The conversation so far\n\nPerson: is die-01 right?", r["input"])
+        self.assertIn("Selected in sentence 1 (UMR)", r["input"])
+        done = call("panel_complete", name="global_change", i=0,
+                    output={"answer": "die-01 is the only sense.", "changes": [], "summary": "",
+                            "notes": [{"sentence": 1, "about": "s1d", "note": "die-01 or dead-01?"}]})
+        self.assertTrue(done["done"])
+        self.assertEqual(done["output"]["notes"][0]["about"], "s1d")
+        # without a conversation the prompt says so
+        r = call("panel_start", name="global_change", i=0, comment="hello")
+        self.assertIn("### The conversation so far\n\n(none)", r["input"])
 
 
 class Doubts(unittest.TestCase):
@@ -535,7 +609,7 @@ class Comparison(unittest.TestCase):
 
     def test_what_the_other_has_differently_is_listed_as_changes_of_the_base(self):
         moderating("mod_list")
-        items = call("iaa_changes", i=0, other="ben")["items"]
+        items = iaa_changes(i=0, other="ben")["items"]
         told = {(it["kind"], it["base"], it["other"]) for it in items}
         self.assertLessEqual({("concept", "die-01", "dead-01"), ("attribute", ":aspect state", ":aspect activity"),
                               ("role", ":ARG3", ":ARG2"), ("document-label", ":overlap", ":before"),
@@ -549,16 +623,39 @@ class Comparison(unittest.TestCase):
         self.assertEqual(by[("document-label", ":partial-affirmative", ":full-affirmative")],
                          [{"op": "set_attribute", "var": "s1m", "attribute": "modstr", "value": "full-affirmative"}])
         # the other's own text is read beside the base: its nodes under the base's names
-        self.assertIn("(s1d / dead-01", call("iaa_changes", i=0, other="ben")["text"]["graph"])
+        self.assertIn("(s1d / dead-01", iaa_changes(i=0, other="ben")["text"]["graph"])
+
+    def test_the_adjudicated_version_is_read_with_how_every_annotator_stands_to_it(self):
+        moderating("mod_overview", GOLD.replace("(s2t / thing)", "(s2t / event)").replace("(s1p :same-entity s2p)", "(s1p :subset-of s2p)"))
+        ov = call("iaa_overview", i=1)
+        self.assertEqual(ov["names"], ["ann", "ben"])
+        # it started as ann's: only ben differs, and what ben has is drawn on it as not taken
+        self.assertEqual(sorted((it["kind"], it["who"]) for it in ov["items"]), [("concept", ["ben"]), ("document-label", ["ben"])])
+        marks = {(x["m"], x["t"]) for ln in ov["lines"] for x in ln if x.get("m")}
+        self.assertEqual(marks, {("del", "thing"), ("chg", "event")})
+        marks = {(x.get("m"), x["t"]) for ln in ov["doc_lines"] for x in ln}
+        self.assertTrue({("del", ":same-entity"), ("chg", ":subset-of")} <= marks)
+        self.assertIn("(s2t / event)", ov["text"]["ben"]["graph"])
+        self.assertIn("(s2t / thing)", ov["text"]["ann"]["graph"])
+        # ben's concept taken: now ann is the one who differs there, and ben's label is still not taken
+        concept = next(it for it in ov["items"] if it["kind"] == "concept")
+        call("apply_changes", i=1, name="global_change", changes=concept["changes"])
+        ov = call("iaa_overview", i=1)
+        self.assertEqual(sorted((it["kind"], it["base"], it["other"], it["who"]) for it in ov["items"]),
+                         [("concept", "event", "thing", ["ann"]), ("document-label", ":same-entity", ":subset-of", ["ben"])])
+        self.assertEqual({(x["m"], x["t"]) for ln in ov["lines"] for x in ln if x.get("m")}, {("del", "event"), ("chg", "thing")})
+        # a sentence nobody differs in has nothing marked
+        same = call("iaa_overview", i=0)
+        self.assertEqual((same["items"], same["lines"]), ([], None))
 
     def test_every_change_taken_leaves_the_base_as_the_other_has_it(self):
         moderating("mod_all")
         self.assertEqual([n > 0 for n in call("iaa_pending", bases={"0": "ann", "1": "ann"})], [True, True])
         for i in (0, 1):
-            ops = [c for it in call("iaa_changes", i=i, other="ben")["items"] for c in it["changes"]]
+            ops = [c for it in iaa_changes(i=i, other="ben")["items"] for c in it["changes"]]
             res = call("apply_changes", i=i, name="global_change", changes=ops)
             self.assertTrue(all(a["ok"] for a in res["applied"]), res)
-        self.assertEqual([call("iaa_changes", i=i, other="ben")["items"] for i in (0, 1)], [[], []])
+        self.assertEqual([iaa_changes(i=i, other="ben")["items"] for i in (0, 1)], [[], []])
         self.assertEqual(call("iaa_pending", bases={"0": "ann", "1": "ann"}), [0, 0])
         text = call("render", auto_align=False)["text"]
         for piece in ("dead-01", ":aspect activity", ":ARG2 (s1a / and", "huge", ":degree", "(s1l :before s1d)",
@@ -568,13 +665,13 @@ class Comparison(unittest.TestCase):
 
     def test_one_change_taken_is_gone_and_one_left_is_not_counted(self):
         moderating("mod_one", GOLD.replace("(s2t / thing)", "(s2t / event)").replace("(s1p :same-entity s2p)", "(s1p :subset-of s2p)"))
-        items = call("iaa_changes", i=1, other="ben")["items"]
+        items = iaa_changes(i=1, other="ben")["items"]
         self.assertEqual(sorted(it["kind"] for it in items), ["concept", "document-label"])
         self.assertEqual(call("iaa_pending", bases={"1": "ann"}), [0, 2])
         concept = next(it for it in items if it["kind"] == "concept")
         label = next(it for it in items if it["kind"] == "document-label")
         call("apply_changes", i=1, name="global_change", changes=concept["changes"])
-        self.assertEqual([it["key"] for it in call("iaa_changes", i=1, other="ben")["items"]], [label["key"]])
+        self.assertEqual([it["key"] for it in iaa_changes(i=1, other="ben")["items"]], [label["key"]])
         # the moderator leaves the other one as the base has it: nothing is left to decide
         self.assertEqual(call("iaa_pending", bases={"1": "ann"}, closed={"1": [label["key"]]}), [0, 0])
 
@@ -640,7 +737,7 @@ class Comparison(unittest.TestCase):
         call("iaa_open", annotations=[{"name": "ann", "text": text}, {"name": "ben", "text": text.replace("s1x2: 0-0", "s1x2: 4-5")}])
         call("iaa_take", i=0, name="ann", chosen={})
         self.assertEqual(node("s1x2")["align"], "4-5")
-        self.assertEqual(call("iaa_changes", i=0, other="ben")["items"], [])
+        self.assertEqual(iaa_changes(i=0, other="ben")["items"], [])
 
 
 if __name__ == "__main__":

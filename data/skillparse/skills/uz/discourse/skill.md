@@ -72,6 +72,10 @@ There is no Uzbek gold annotation: `search_annotations` returns nothing for Uzbe
 check a rule, call `search_guidelines` with keywords: it returns the matching sections
 of the UMR guidelines.
 
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
+
 ## Input
 
 Sentence: {sent}

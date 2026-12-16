@@ -286,14 +286,16 @@ function fakeGitHub() {
   check('the merged version starts as one annotation, the base; the other is beside it, and both say whose they are',
     first.who === 'alice' && first.badge === '蓝本' && (await page.inputValue('.md-base-all')) === 'alice'
       && (await page.textContent('.md-other .md-who')) === 'bob' && /它们-01[\s\S]*:subset-of/.test(await page.textContent('.md-other .md-text')), JSON.stringify(first));
-  const marks = await page.$$eval('.md-base .md-text [class^="mk-"]', (e) => e.map((x) => `${x.className}:${x.textContent}`));
-  check('what the other has differently is drawn on the base in colour, as a proposed change is anywhere in the page',
-    marks.some((m) => /它们-01/.test(m)) && marks.some((m) => /subset-of/.test(m)) && /绿色[\s\S]*红色[\s\S]*橙色/.test(await page.textContent('.md-legend')), marks.join(' | '));
+  const marks = await page.$$eval('.md-main .md-text [class^="ad-"]', (e) => e.map((x) => `${x.className}:${x.textContent}`));
+  check('the main view is the adjudicated version in three colours: shared plain, what it has and not all have, what an annotator has and it did not take (grey)',
+    marks.includes('ad-sug:它-01') && marks.includes('ad-not:它们-01') && marks.includes('ad-sug::same-event') && marks.includes('ad-not::subset-of')
+      && /审定版/.test(await page.textContent('.md-main-title')) && /黑色[\s\S]*蓝色[\s\S]*灰色/.test(await page.textContent('.md-legend'))
+      && /alice 自己的标注/.test(await page.textContent('.md-other .md-own-of summary')), marks.join(' | '));
   const changeRows = () => page.$$eval('.md-change:not(.closed)', (e) => e.map((x) => `${x.querySelector('.md-change-what').textContent} || ${x.querySelector('.md-ops')?.textContent || ''} || ${[...x.querySelectorAll('.md-acts button')].map((b) => b.textContent).join(',')}`));
   const rows = await changeRows();
-  check('the changes are listed one by one: what each of the two has, the change that takes the other\'s, and three ways to decide it',
-    rows.length === 2 && rows.some((r) => /^概念.*它-01.*它们-01 \|\| s2x \/ → 它们-01 \|\| ✓ 接受,✗ 不接受,💬 用自己的话…$/.test(r))
-      && rows.some((r) => /^文档级关系的标签coref.*:same-event.*:subset-of \|\| coref: \(s1x → :subset-of s2x\)/.test(r)), rows.join(' ## '));
+  check('the differences are listed one by one, each with who has it: what each of the two has, the change that takes the other\'s, and three ways to decide it',
+    rows.length === 2 && rows.some((r) => /^概念bob.*它-01.*它们-01 \|\| s2x \/ → 它们-01 \|\| ✓ 接受,✗ 不接受,💬 用自己的话…$/.test(r))
+      && rows.some((r) => /^文档级关系的标签bobcoref.*:same-event.*:subset-of \|\| coref: \(s1x → :subset-of s2x\)/.test(r)), rows.join(' ## '));
   check('while a change is open, merging waits', await page.evaluate(() => document.querySelector('.md-merge').disabled)
     && /还有 1 句/.test(await page.getAttribute('.md-merge', 'title')) && /还有 2 处没定/.test(await page.textContent('.md-result')));
   await page.click('.md-ask');

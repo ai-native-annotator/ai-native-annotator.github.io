@@ -158,7 +158,8 @@ class Changes:
 
     def _marked_document(self, i, changes):
         """Sentence i's document-level annotation as it would be after these changes of it, each
-        line a list of {t, m}: a relation added (m "add"), removed ("del"), relabelled ("chg").
+        line a list of {t, m}: a relation added (m "add"), removed ("del"), relabelled (its old
+        label "del", then the new one "chg").
         None when there is no such change."""
         if not changes:
             return None
@@ -176,13 +177,19 @@ class Changes:
             if fit:
                 fit[0][4] = "del" if c["op"] == "delete_doc_relation" else "chg"
                 if c["op"] == "set_doc_relation":
+                    fit[0][5:] = [fit[0][5] if len(fit[0]) > 5 else fit[0][2]]
                     fit[0][2] = rel
         lines = [[{"t": "(s%ds0 / sentence" % (i + 1)}]]
         for group in ("temporal", "modal", "coref"):
             mine = [r for r in rows if r[0] == group]
             for k, r in enumerate(mine):
                 head = "    :%s (" % group
-                lines.append([{"t": head if k == 0 else " " * len(head)}, {"t": "(%s :%s %s)" % (r[1], r[2], r[3]), **({"m": r[4]} if r[4] else {})}])
+                line = [{"t": head if k == 0 else " " * len(head)}]
+                if r[4] == "chg" and len(r) > 5 and r[5] != r[2]:     # relabelled: the old label struck out, then the new one
+                    line += [{"t": "(%s " % r[1]}, {"t": ":%s" % r[5], "m": "del"}, {"t": " "}, {"t": ":%s" % r[2], "m": "chg"}, {"t": " %s)" % r[3]}]
+                else:
+                    line.append({"t": "(%s :%s %s)" % (r[1], r[2], r[3]), **({"m": r[4]} if r[4] else {})})
+                lines.append(line)
             if mine:
                 lines[-1].append({"t": ")"})
         lines[-1].append({"t": ")"})

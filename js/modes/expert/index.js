@@ -4,15 +4,18 @@
  *
  *   left    the sentences, each with whether it has a graph and whether it has been looked at;
  *           above them, "Whole document"
- *   middle  one sentence: its tool calls and a person's own (closed: tools.js), its UMR text
- *           (graph, then document-level annotation as the file has them: edit.js), its drawing
- *           (closed), its document-level relations written with the words they are about (not
- *           variables), and "next sentence"; or the whole document: its text, and the relations
- *           that reach across sentences (document.js)
- *   right   a chat: say what is wrong, with this sentence or all over the document (user_panel
- *           global_change is given the whole document and which sentence is on screen); each
- *           change proposed says its sentence, is shown in color on that sentence, picked, and
- *           applied
+ *   middle  one sentence: at the top, staying there while the rest scrolls, the sentence and the
+ *           tool calls with a person's own look-ups (tools.js); under them its UMR text (edit.js),
+ *           its drawing (closed), its document-level relations, each end written as its variable
+ *           and words, and "next sentence"; or the whole document (document.js)
+ *   right   the assistant: ask it something, discuss, or say what is wrong, with this sentence
+ *           or all over the document (user_panel global_change is given the whole document, which
+ *           sentence is on screen, and the conversation so far). It answers, proposes changes
+ *           (each says its sentence, is shown in color on that sentence, picked, and applied), and
+ *           notes questions to take elsewhere (notes.js: listed above the chat, exported)
+ *
+ * A part of the text or of the UMR selected with the mouse opens a small box at the selection: what
+ * is typed there goes to the assistant with the selection (the same call as the chat), or is noted.
  *
  * Nothing here is about steps: they are made and kept underneath (wave 0 loads each sentence
  * into the sentence and document waves), and the manual mode shows them. Keys: Enter applies the
@@ -34,9 +37,11 @@ import { KEYS, readJson, writeJson } from '../../infra/local.js';
 import { t, getLang } from '../../i18n/index.js';
 import { freeKey } from '../../state/modes.js';
 import { ui, CHANGE, docKey, total, hasGraph, remember } from './state.js';
-import { sentenceLine, light, spanOf, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox } from './edit.js';
+import { sentenceLine, light, spanOf, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox, boxAt } from './edit.js';
 import { toolsBlock } from './tools.js';
 import { drawDocument } from './document.js';
+import { renderMarkdown } from '../../components/md.js';
+import { notesOf, addNotes, exportNotes, notesList } from './notes.js';
 import './strings.js';
 
 function reviewed() {
@@ -124,18 +129,40 @@ async function preview() {
   render();
 }
 
-async function send(text) {
+/** A selection as the assistant is told about it (the skill's prompt says how it is written). */
+const quoteLine = (q) => `Selected in sentence ${q.s} (${q.kind === 'text' ? `text${q.tokens ? `, tokens ${q.tokens[0]}-${q.tokens[1]}` : ''}` : q.kind === 'umr' ? 'UMR' : 'document-level relations'}): ${q.text.slice(0, 1500)}`;
+
+/** What was said so far, for the assistant: a short reply ("yes, do that") is read with it. */
+function history() {
+  const turns = ui.log.slice(-12).map((e) => {
+    if (e.who === 'me') return `Person (looking at sentence ${e.item + 1}): ${e.quote ? `${quoteLine(e.quote)} — ` : ''}${e.text}`;
+    if (e.who !== 'ai') return null;
+    const p = e.proposal;
+    const proposed = p?.changes.length ? `(proposed ${p.changes.length} changes: ${p.changes.slice(0, 12).map(changeLine).join('; ')}. ${p.closed || 'Not decided yet.'})` : '';
+    return `Assistant: ${[e.answer, p?.summary, proposed, e.noted ? `(noted ${e.noted} question(s))` : ''].filter(Boolean).join(' ')}`;
+  }).filter(Boolean);
+  return turns.join('\n') || '(this is the start of the conversation)';
+}
+
+/**
+ * Something said to the assistant, with the part of the text or of the UMR it is about when one
+ * was selected (`quote`). It answers, proposes changes, notes questions: any of the three.
+ */
+async function send(text, quote = null) {
   const item = S.item;
   if (ui.proposal) discard();
-  ui.log.push({ who: 'me', text, item });
+  const given = { history: history() };
+  ui.log.push({ who: 'me', text, quote, item });
   ui.thinking = true;
   render();
   try {
-    const r = await runPanel(CHANGE, item, text);
-    const changes = Array.isArray(r?.output?.changes) ? r.output.changes : [];
-    const p = { id: Date.now(), name: CHANGE, item, summary: r?.output?.summary || '', changes,
+    const r = await runPanel(CHANGE, item, quote ? `${quoteLine(quote)}\n\n${text}` : text, { given });
+    const out = r?.output || {};
+    const changes = Array.isArray(out.changes) ? out.changes : [];
+    const p = { id: Date.now(), name: CHANGE, item, summary: out.summary || '', changes,
       picked: changes.map(() => true), results: new Map(), tools: r?.tool_calls || [] };
-    ui.log.push({ who: 'ai', proposal: p });
+    const noted = addNotes(Array.isArray(out.notes) ? out.notes : [], 'assistant');
+    ui.log.push({ who: 'ai', answer: String(out.answer || '').trim(), noted, proposal: p });
     ui.proposal = changes.length ? p : null;
   } catch (err) {
     ui.log.push({ who: 'note', text: `${t('error')}: ${err.message}` });
@@ -178,6 +205,20 @@ async function apply() {
   render();
 }
 
+/** What the assistant said: its answer, what it noted, and the changes it proposes (when it proposes any). */
+function assistantTurn(e) {
+  const p = e.proposal;
+  return [
+    e.answer ? h('div', { class: 'fx-answer md-view' }, renderMarkdown(e.answer, { lines: true })) : null,
+    e.noted ? h('div', { class: 'note fx-noted' }, t('fxNoted', { n: e.noted }), ' ',
+      h('button', { class: 'btn sm link', text: t('fxNotesShow'), onclick: () => { ui.open.notes = true; render(); } })) : null,
+    p.changes.length || !(e.answer || e.noted) ? proposalView(p) : toolsUsed(p),
+  ];
+}
+
+const toolsUsed = (p) => (p.tools.length ? h('details', {}, h('summary', { class: 'note', text: t('fxTools', { n: p.tools.length }) }),
+  p.tools.map((c) => h('div', { class: 'note mono', text: `${c.tool}(${JSON.stringify(c.args)})` }))) : null);
+
 function proposalView(p) {
   const live = p === ui.proposal;
   const n = p.picked.filter(Boolean).length;
@@ -197,8 +238,7 @@ function proposalView(p) {
         c.reason ? h('div', { class: 'note', text: c.reason }) : null,
         res && !res.ok ? h('div', { class: 'err', text: t('fxCannot', { why: res.why }) }) : null);
     })) : null,
-    p.tools.length ? h('details', {}, h('summary', { class: 'note', text: t('fxTools', { n: p.tools.length }) }),
-      p.tools.map((c) => h('div', { class: 'note mono', text: `${c.tool}(${JSON.stringify(c.args)})` }))) : null,
+    toolsUsed(p),
     live ? h('div', { class: 'row' },
       h('button', { class: 'btn primary fx-apply', disabled: !n || S.running > 0,
         text: sentences > 1 ? t('fxApplyDoc', { n, k: sentences }) : t('fxApply', { n }), onclick: apply }, h('kbd', { text: 'Enter' })),
@@ -209,11 +249,19 @@ function proposalView(p) {
 function drawChat(el) {
   const log = el.querySelector('.fx-log');
   const tag = (e) => t('fxAsked', { n: e.item + 1 });
-  clear(log, ui.log.map((e) => (e.who === 'me' ? h('div', { class: 'fx-turn me' }, h('span', { class: 'fx-tag', text: tag(e) }), h('div', { text: e.text }))
-    : e.who === 'ai' ? h('div', { class: 'fx-turn ai' }, proposalView(e.proposal))
+  clear(log, ui.log.map((e) => (e.who === 'me' ? h('div', { class: 'fx-turn me' }, h('span', { class: 'fx-tag', text: tag(e) }),
+    e.quote ? h('blockquote', { class: 'fx-quote', title: quoteLine(e.quote), text: e.quote.text.length > 160 ? `${e.quote.text.slice(0, 160)}…` : e.quote.text }) : null, h('div', { text: e.text }))
+    : e.who === 'ai' ? h('div', { class: 'fx-turn ai' }, assistantTurn(e))
       : h('div', { class: 'fx-turn note err', text: e.text }))),
   ui.thinking ? h('div', { class: 'loading' }, h('span', { class: 'spinner' }), t('fxThinking')) : null);
   log.scrollTop = log.scrollHeight;
+  // the questions noted: how many, the list when asked for, and the file
+  const n = notesOf().length;
+  const notes = el.querySelector('.fx-notes');
+  notes.open = Boolean(ui.open.notes);
+  clear(notes.querySelector('summary'), t('fxNotes', { n }));
+  clear(notes.querySelector('.fx-notes-body'), notes.open ? [notesList({ go, changed: render }),
+    n ? h('button', { class: 'btn sm fx-notes-export', text: t('fxNotesExport'), onclick: exportNotes }) : null] : null);
   const area = el.querySelector('textarea');
   area.placeholder = t('fxSay');
   area.disabled = ui.thinking;
@@ -229,9 +277,74 @@ function chatSkeleton() {
     area.value = '';
     send(text);
   });
+  const notes = h('details', { class: 'fx-notes' }, h('summary', {}), h('div', { class: 'fx-notes-body' }));
+  notes.addEventListener('toggle', () => { if (ui.open.notes !== notes.open) { ui.open.notes = notes.open; render(); } });
   return h('aside', { class: 'fx-chat' },
     h('div', { class: 'fx-chat-head' }, h('strong', { text: t('fxChat') }), h('span', { class: 'note', text: t('fxChatHelp') })),
-    h('div', { class: 'fx-log' }), area);
+    notes, h('div', { class: 'fx-log' }), area);
+}
+
+// ------------------------------------------------------------------ a comment on what is selected
+
+/** What is selected in the middle: {s: its sentence's number, kind: 'text' | 'umr' | 'rels', text, tokens}; null for nothing. */
+function selected() {
+  const sel = window.getSelection();
+  const main = document.querySelector('#focus .fx-main');
+  if (!sel || sel.isCollapsed || !sel.rangeCount || !main) return null;
+  const range = sel.getRangeAt(0);
+  const text = sel.toString().trim();
+  if (!text || !main.contains(range.commonAncestorContainer)) return null;
+  const at = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+  const line = at.closest('.fx-sentence');
+  if (line) {
+    const toks = [...line.querySelectorAll('.fx-tok')].filter((x) => sel.containsNode(x, true)).map((x) => Number(x.dataset.k));
+    return { s: Number(line.dataset.s), kind: 'text', text, tokens: toks.length ? [Math.min(...toks), Math.max(...toks)] : null };
+  }
+  const umr = at.closest('[data-umr]');
+  if (umr) return { s: Number(umr.dataset.umr), kind: 'umr', text };
+  const rels = at.closest('.fx-rels');
+  if (rels) return { s: Number(rels.closest('[data-s]')?.dataset.s) || S.item + 1, kind: 'rels', text };
+  return null;
+}
+
+/**
+ * The box at a selection: what is typed goes to the assistant with the selection (Enter), or is
+ * noted as a question as it is (the second button). Escape, or a click elsewhere, leaves it.
+ */
+function commentOn(q, ev) {
+  const area = h('textarea', { rows: 2, class: 'fx-comment-text', placeholder: t('fxCommentSay') });
+  const ask = () => {
+    const text = area.value.trim();
+    if (!text || ui.thinking || S.running > 0) return;
+    box.close();
+    window.getSelection()?.removeAllRanges();
+    send(text, q);
+  };
+  const note = () => {
+    const text = area.value.trim();
+    if (!text) return;
+    box.close();
+    window.getSelection()?.removeAllRanges();
+    addNotes([{ sentence: q.s, about: q.text.replace(/\s+/g, ' ').slice(0, 120), note: text }], 'me');
+    toast(t('fxNotedMine'));
+    render();
+  };
+  const outside = (e) => { if (!box.pop.contains(e.target)) box.close(); };
+  const box = boxAt(ev, [
+    h('div', { class: 'fx-pop-note' }, h('div', { class: 'fx-pop-where', text: t('fxCommentOn', { n: q.s }) }),
+      h('blockquote', { class: 'fx-quote', text: q.text.length > 140 ? `${q.text.slice(0, 140)}…` : q.text })),
+    area,
+    h('div', { class: 'row' }, h('button', { class: 'btn sm primary fx-comment-ask', text: t('fxCommentAsk'), onclick: ask }, h('kbd', { text: 'Enter' })),
+      h('button', { class: 'btn sm fx-comment-note', text: t('fxCommentNote'), onclick: note })),
+  ], { cls: 'fx-comment', onClose: () => document.removeEventListener('mousedown', outside, true) });
+  area.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); box.close(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+  });
+  setTimeout(() => { if (box.pop.isConnected) document.addEventListener('mousedown', outside, true); });
+  area.focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ the sentence
@@ -254,21 +367,20 @@ function sentenceView(g, i) {
   const lines = pv ? marked(pv.lines) : editableUmr(g);
   // a proposal's changes of the document-level relations are in color too
   const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', marked(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
-  const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}` }, lines, docText);
+  const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}`, 'data-umr': g.index }, lines, docText);
   // what is open stays open from sentence to sentence (the drawing starts closed)
   const fold = (name, summary, body) => remember(h('details', { class: `fx-${name}` }, h('summary', { text: summary }), body), name);
   const byVar = new Map(g.nodes.map((n) => [n.var, n]));
   const hint = h('input', { type: 'text', class: 'fx-hint', placeholder: t('fxRegenHint') });
   hint.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); regenerate(hint.value.trim()); } });
   return [
-    toolsBlock(i),
     fold('umr', t('fxUmr'), [pv ? null : h('div', { class: 'note fx-umr-help', text: t('fxUmrHelp') }), text]),
     // a concept, an attribute or a relation's label is changed where it is drawn (not while a proposal is shown on it)
     fold('graph', t('fxGraph'), graphPanel(shown, { onPick: (v) => nameInChat(g, v), docRelations: false, help: t('fxGraphHelp'),
       ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, v, ev), onSpan: (v, ev) => editSpan(g, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
     h('h3', { class: 'fx-h', text: t('fxDoc') }),
     // pointing at a relation marks the words of its ends that are in this sentence
-    relationsBlock(g, { edit: true, onHover: (vars) => light((vars || []).map((v) => spanOf(byVar.get(v))).filter(Boolean)) }),
+    h('div', { 'data-s': g.index }, relationsBlock(g, { edit: true, onHover: (vars) => light((vars || []).map((v) => spanOf(byVar.get(v))).filter(Boolean)) })),
     h('div', { class: 'fx-actions' },
       h('button', { class: 'btn fx-regen', disabled: S.running > 0, text: t('fxRegen'), onclick: () => regenerate(hint.value.trim()) }), hint,
       h('span', { class: 'grow' }),
@@ -386,10 +498,12 @@ async function drawMain(el) {
   const i = S.item;
   // the sentence: token by token once its graph is here, so that a node's words can be marked in it
   const sentence = (g) => sentenceLine(S.desc.doc.sents[i]?.index ?? i + 1, g?.tokens, S.desc.doc.sents[i]?.text);
+  // the sentence and the look-ups stay at the top while what is under them scrolls
   const top = (g) => [
     S.generating ? progressBanner() : null,
-    h('div', { class: 'fx-title' }, h('strong', { text: t('fxSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
-    sentence(g),
+    h('div', { class: 'fx-top' },
+      h('div', { class: 'fx-title' }, h('strong', { text: t('fxSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
+      sentence(g), g ? toolsBlock(i) : null),
   ];
   const head = top(null);
   if (!hasGraph(i)) { clear(el, head, S.generating ? null : emptyView(i)); return; }
@@ -421,8 +535,13 @@ function draw() {
   if (el.dataset.view !== 'expert') {
     el.dataset.view = 'expert';
     clear(el, h('nav', { class: 'fx-list' }), h('div', { class: 'fx-main' }), chatSkeleton());
+    const main = el.querySelector('.fx-main');
     // the graph's own buttons (fit to width) draw the middle again
-    el.querySelector('.fx-main').addEventListener('click', (e) => { if (e.target.closest('.graph-tools')) ui.drawn = ''; }, true);
+    main.addEventListener('click', (e) => { if (e.target.closest('.graph-tools')) ui.drawn = ''; }, true);
+    // a part of the text or of the UMR selected: a box to say something about it (the click that
+    // ends a selection is not a click on what is under it)
+    main.addEventListener('click', (e) => { if (!window.getSelection()?.isCollapsed && selected()) { e.stopPropagation(); e.preventDefault(); } }, true);
+    main.addEventListener('mouseup', (e) => { if (e.button === 0) setTimeout(() => { const q = selected(); if (q) commentOn(q, e); }); });
     ui.drawn = '';
   }
   drawList(el.querySelector('.fx-list'));

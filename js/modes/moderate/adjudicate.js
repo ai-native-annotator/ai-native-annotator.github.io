@@ -51,7 +51,7 @@ async function stage(i, name) {
     const how = !d ? 'unanswered' : option ? 'taken' : d.choice === 'current' ? 'kept' : 'neither';
     return { place, option, entry: { stage: name, id: place.id, kind: place.kind, where: place.where, current: place.current,
       options: place.options.map((o) => ({ who: o.who, value: o.value })), choice: d ? String(d.choice) : null, how,
-      why: d?.why || '', should: d?.should_be || '', model: r.model || '', at: Date.now() } };
+      why: d?.why || '', should: d?.should_be || '', model: r.model || '', round: session().rounds?.[i] || 1, at: Date.now() } };
   });
   // the changes taken are applied together, each place knowing which of them are its own
   const taken = entries.filter((e) => e.option);
@@ -124,6 +124,22 @@ export async function adjudicate(list) {
   }
   ui.busy = '';
   again();
+}
+
+/**
+ * The model adjudicates a sentence once more: what it decided before is open again (what a person
+ * decided stays), and every stage is asked anew on the sentence as it now is.
+ */
+export async function adjudicateAgain(i) {
+  if (ui.busy || S.running > 0) return;
+  update((s) => {
+    const c = s.closed?.[i] || {};
+    for (const k of Object.keys(c)) if (c[k] === 'model') delete c[k];
+    if (s.notes) delete s.notes[i];
+    if (s.known) delete s.known[i];
+    s.rounds = { ...(s.rounds || {}), [i]: (s.rounds?.[i] || 1) + 1 };
+  });
+  await adjudicate([i]);
 }
 
 /** One more round of review of a sentence, asked for by the person. */

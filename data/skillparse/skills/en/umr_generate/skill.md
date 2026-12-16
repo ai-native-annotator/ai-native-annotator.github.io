@@ -55,7 +55,9 @@ with no word in the sentence (an implicit `person`, an abstract concept) is left
 
 - **temporal**: every event and time expression of this sentence gets one parent
   (`document-creation-time` or an event or time of this or an earlier sentence), with `before`,
-  `after`, `overlap`, `contained` or `depends-on` ("the child is <label> the parent").
+  `after`, `overlap`, `contained` or `depends-on` ("the child is <label> the parent"). Give a
+  definite order (`before`, `after`) whenever the text or the events themselves show one;
+  `overlap` only for two that hold at the same time.
 - **modal**: `(root :modal author)`, then each event's conceiver and strength: the author's
   `(author :full-affirmative e)`, or, for reported content, the speaker's: `(author
   :full-affirmative speaker)` `(speaker :<strength> e)`.
@@ -69,6 +71,10 @@ with no word in the sentence (an implicit `person`, an abstract concept) is left
 `propbank_lookup` for the senses of a lemma; `search_annotations` (language, keywords) for whole
 gold annotations of sentences with a construction; `search_guidelines` (keywords) for the UMR
 guidelines.
+
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
 
 ## Input
 

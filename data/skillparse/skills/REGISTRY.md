@@ -171,6 +171,7 @@ discourse/
 | `propbank_lookup(lemmas, language)` | 查 PropBank：每个词元的全部义项、论元说明和例子，一次最多 20 个词元。 |
 | `search_annotations(language, keywords)` | 在金标 UMR 标注里找含这些关键词的整句标注。 |
 | `search_guidelines(keywords)` | 在 UMR 指南里找含这些关键词的章节。 |
+| `umr_specification(chapter, keywords)` | 查 UMR 规范（规范速查表 + UMR Schema 网站九章）：不带参数列出各章；给章号读整章（长的先给条目表）；给关键词读匹配的条目全文（比如命名实体类型、某个关系或属性的取值）。 |
 
 `kind: rule` 的 skill 不需要 skill.md，目录里放一个和 skill 同名的 .py：
 

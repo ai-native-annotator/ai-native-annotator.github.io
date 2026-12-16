@@ -31,6 +31,10 @@ Earlier stages are already decided and are in the current version: do not reopen
 sense or a numbered role; look the guideline up when you are not sure what UMR asks for (aspect
 values, modal strength, which temporal relations are annotated, when a node is abstract).
 
+`umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
+
 ## What to return
 
 `decisions`: exactly one object for every numbered place, in order.

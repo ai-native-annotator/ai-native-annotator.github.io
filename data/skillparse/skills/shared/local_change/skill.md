@@ -26,6 +26,9 @@ applies them; the steps of the sentence are then made again from the new graph.
   change, so the new part follows the same conventions (senses and roles, aspect, modal strength,
   names, dates, quantities, modifiers).
 - `propbank_lookup`, `search_annotations`, `search_guidelines`: frames, gold annotations, guidelines.
+- `umr_specification` (chapter, keywords): the UMR specification by chapter (the label sheet and the UMR
+  Schema pages). Look a label up there before writing one you are not sure exists: a named-entity
+  type, a role, an abstract roleset or concept, an aspect or modal value, a document-level relation.
 
 ## The changes
 

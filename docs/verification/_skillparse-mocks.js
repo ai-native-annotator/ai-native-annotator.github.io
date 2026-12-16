@@ -104,13 +104,19 @@ module.exports = function mocks() {
     const numbers = [...input.split('### The sentence on screen')[0].matchAll(/### Sentence (\d+)/g)].map((m) => Number(m[1]));
     const here = Number(/### The sentence on screen\s+Sentence (\d+)/.exec(input)?.[1] || 0);
     calls.globalHere = [...(calls.globalHere || []), here];
-    if (!/全文/.test(input.split("### The person's comment")[1] || '')) {
-      return { changes: [
+    const said = input.split("### The person's comment")[1] || '';
+    calls.globalSaid = [...(calls.globalSaid || []), said.trim()];
+    calls.globalHistory = [...(calls.globalHistory || []), (/### The conversation so far\s+([\s\S]*?)### The person's comment/.exec(input)?.[1] || '').trim()];
+    // a question is answered and changes nothing; "记一下" writes a note down
+    if (/[?？]\s*$/.test(said.trim())) return { answer: '查过规范了：crater 不是命名实体类型。', changes: [], summary: '', notes: [] };
+    if (/记一下/.test(said)) return { answer: '记下了。', changes: [], summary: '', notes: [{ sentence: here, about: `s${here}x`, note: '这个概念该不该是命名实体，待定' }] };
+    if (!/全文/.test(said)) {
+      return { answer: '', notes: [], changes: [
         { sentence: here, op: 'set_attribute', var: `s${here}x`, attribute: 'aspect', value: 'activity', reason: '评论说是 activity' },
         { sentence: here, op: 'add_node', var: 'n1', concept: '测试', span: null, parent: `s${here}x`, role: 'mod', reason: '测试新增' },
       ], summary: `s${here}x 的 aspect 改成 activity，加一个 mod。` };
     }
-    return { changes: numbers.map((n) => ({ sentence: n, op: 'set_attribute', var: `s${n}x`, attribute: 'aspect', value: 'activity', reason: '全文统一' })),
+    return { answer: '', notes: [], changes: numbers.map((n) => ({ sentence: n, op: 'set_attribute', var: `s${n}x`, attribute: 'aspect', value: 'activity', reason: '全文统一' })),
       summary: `${numbers.length} 句的 aspect 都改成 activity。` };
   }
 
