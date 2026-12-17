@@ -19,8 +19,8 @@
  * re-run with a hint) on the same steps. Keys: Enter does the main button; Tab opens the hint.
  */
 
-import { h, clear, toast } from '../../infra/dom.js';
-import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem, selectNode, sentenceGraph, saveOutput } from '../../state/session.js';
+import { h, clear, toast, loading, composing } from '../../infra/dom.js';
+import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem, selectNode, sentenceGraph, saveOutput, useSentenceWave } from '../../state/session.js';
 import { runNext, runNode, confirmAndNext } from '../../state/runner.js';
 import { py } from '../../infra/py.js';
 import { graphPanel } from '../../components/graph-panel.js';
@@ -29,7 +29,7 @@ import { outputPenman } from '../../components/penman-view.js';
 import { renderMarkdown } from '../../components/md.js';
 import { jsonText } from '../../infra/diff.js';
 import { exportAs } from '../../components/dialogs.js';
-import { t, getLang } from '../../i18n/index.js';
+import { t, tOr, getLang } from '../../i18n/index.js';
 import { freeKey } from '../../state/modes.js';
 import './strings.js';
 
@@ -205,7 +205,7 @@ function hintBox(d) {
     runNode(d.id, { hint: v });
   };
   area.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); }
   });
   setTimeout(() => area.focus());
@@ -215,7 +215,6 @@ function hintBox(d) {
 }
 
 function stepCard(d, main) {
-  const help = t(`apHelp.${d.skill}`);
   const penman = d.status === 'ok' ? outputPenman(d.skill, d.output, d.input) : null;
   const k = (S.episode?.nodes || []).filter((n) => n.status !== 'pending').findIndex((n) => n.id === d.id) + 1;
   const model = d.kind !== 'rule';
@@ -224,7 +223,7 @@ function stepCard(d, main) {
       h('span', { class: 'grow' }), h('span', { class: 'note', text: t('apStep', { k: k || 1 }) })),
     pieceView(d), placeView(d),
     h('div', { class: 'ap-label', text: t('apDecides') }),
-    h('div', { class: 'ap-help', text: help === `apHelp.${d.skill}` ? d.skill : help }),
+    h('div', { class: 'ap-help', text: tOr(`apHelp.${d.skill}`, d.skill) }),
     skillView(d),
     d.status === 'error' ? h('div', { class: 'card err' }, t('apError', { e: d.error || '' }), h('div', { class: 'note', text: t('apErrorHelp') })) : null,
     d.status === 'ok' ? [
@@ -264,10 +263,9 @@ function workingCard() {
   const live = [...S.live.entries()].find(([k]) => k.startsWith(`${S.wave}|${S.item}|`));
   const node = live ? S.episode?.nodes.find((n) => `${S.wave}|${S.item}|${n.id}` === live[0]) : null;
   const skill = node?.skill || S.detail?.skill || '…';
-  const help = t(`apHelp.${skill}`);
   return h('div', { class: 'ap-card' }, pieceView(S.detail?.id === node?.id ? S.detail : null),
-    h('div', { class: 'loading' }, h('span', { class: 'spinner' }), t('apWorking', { skill })),
-    h('div', { class: 'ap-help', text: help === `apHelp.${skill}` ? '' : help }));
+    loading(t('apWorking', { skill })),
+    h('div', { class: 'ap-help', text: tOr(`apHelp.${skill}`, '') }));
 }
 
 // ------------------------------------------------------------------ the page
@@ -332,7 +330,7 @@ function draw() {
   const el = document.getElementById('focus');
   if (S.mode !== 'apprentice' || !S.desc) return;
   if (S.wave !== SENTENCE_WAVE && S.wave !== DOCUMENT_WAVE) {      // nothing is generated ahead here
-    if (!ui.switching) { ui.switching = true; selectWave(SENTENCE_WAVE).finally(() => { ui.switching = false; }); }
+    useSentenceWave();
     return;
   }
   if (el.dataset.view !== 'apprentice') {

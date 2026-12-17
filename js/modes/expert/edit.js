@@ -15,11 +15,14 @@
  * so the steps underneath and the document-level relations follow.
  */
 
-import { h, toast } from '../../infra/dom.js';
+import { h, toast, composing } from '../../infra/dom.js';
 import { S } from '../../state/session.js';
 import { applyPanel } from '../../state/panel.js';
 import { t } from '../../i18n/index.js';
+import { sentenceOfVar, wordsOf } from '../../components/relations.js';
 import { CHANGE } from './state.js';
+
+export { wordsOf };
 
 /** The roles a relation usually has, offered when its label is changed (any other can be typed). */
 const ROLES = ['ARG0', 'ARG1', 'ARG2', 'ARG3', 'ARG4', 'ARG5', 'actor', 'undergoer', 'theme', 'experiencer', 'stimulus', 'recipient', 'affectee',
@@ -49,10 +52,10 @@ export function sentenceLine(index, tokens, text) {
 
 /** The place a node is aligned to: {s: its sentence's number, lo, hi}; null for a node aligned to nothing. */
 export function spanOf(n) {
-  const m = /^s(\d+)/.exec(String(n?.var || ''));
-  if (!m || !n.align || n.align === '0-0') return null;
+  const s = sentenceOfVar(n?.var);
+  if (!s || !n.align || n.align === '0-0') return null;
   const [lo, hi] = n.align.split('-').map(Number);
-  return { s: Number(m[1]), lo, hi };
+  return { s, lo, hi };
 }
 
 /**
@@ -83,14 +86,15 @@ export function light(places) {
 // the node whose box is open: its words stay marked until the box closes
 let pinned = null;
 
+/** For the nodes `byVar` (Map variable -> node): a function that marks the words of the variables it is given. */
+export const lightVars = (byVar) => (vars) => light((vars || []).map((v) => spanOf(byVar.get(v))).filter(Boolean));
+
 /** The words a node is aligned to, marked (no node, or one aligned to nothing: none). */
 export function lightWords(n) {
   const p = spanOf(n);
   light(p ? [p] : []);
 }
 
-/** A node's words as they are written (Chinese without spaces between its characters). */
-export const wordsOf = (n) => (isZh() ? String(n?.words || '').replace(/ /g, '') : String(n?.words || ''));
 
 /**
  * Every mention of a node marked, wherever it is written on screen: where it is defined, where it
@@ -149,7 +153,7 @@ function editAt(ev, value, options, save, { empty = false, always = false, note 
   const { close } = boxAt(ev, [note ? h('div', { class: 'fx-pop-note' }, note) : null, input,
     options ? h('datalist', { id: 'fx-pop-list' }, options.map((o) => h('option', { value: o }))) : null], { onClose });
   input.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing(e)) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
     if (e.key !== 'Enter') return;
     e.preventDefault();

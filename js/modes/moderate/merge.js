@@ -1,10 +1,10 @@
 /** Moderate mode: the merged version written to the repository, once nothing is left to decide. */
 
-import { h, clear, openModal, closeModal } from '../../infra/dom.js';
-import { S, render, assembled } from '../../state/session.js';
+import { h, clear, openModal, closeModal, extLink } from '../../infra/dom.js';
+import { S, assembled } from '../../state/session.js';
 import { umrPath, mergeModerated } from '../../services/github.js';
 import { t } from '../../i18n/index.js';
-import { ui, session, update, SCORES, pct, differing, pendingAt } from './state.js';
+import { ui, session, update, SCORES, pct, differing, pendingAt, again } from './state.js';
 
 /** The sentences that still have a difference to decide (null: not counted yet). */
 export function unsettled() {
@@ -59,8 +59,8 @@ export function mergeDialog() {
       const r = await mergeModerated(s.src, u.text, { title: title.value.trim(), body: mergeBody(s), others: s.annotators.map((a) => a.number).filter(Boolean),
         closeOthers: close.checked, onStep: (k) => { out.textContent = t(`ghStep.${k}`); } });
       clear(out, h('strong', { text: r.merged ? t('moMerged', { n: r.number }) : t('moNotMerged', { n: r.number, e: r.problem }) }), ' ',
-        h('a', { href: r.url, target: '_blank', rel: 'noopener', text: t('ghView') }));
-      if (r.merged) { update((x) => { x.merged = { url: r.url, number: r.number }; }); ui.drawn = ''; render(); }
+        extLink(r.url, t('ghView')));
+      if (r.merged) { update((x) => { x.merged = { url: r.url, number: r.number }; }); again(); }
       if (r.merged && r.problem) err.textContent = r.problem;
     } catch (e) { err.textContent = e.message; out.textContent = ''; }
     go.disabled = false;

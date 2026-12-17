@@ -9,7 +9,7 @@ import { toast } from '../../infra/dom.js';
 import { S, SENTENCE_WAVE, render, sentenceGraph, afterChange, status } from '../../state/session.js';
 import { py, loadPackages } from '../../infra/py.js';
 import { t } from '../../i18n/index.js';
-import { ui, session, keep, update, hash, resultText, baseOf, closedOf, differing, chosen, edited } from './state.js';
+import { ui, session, keep, update, hash, resultText, baseOf, closedOf, differing, chosen, edited, again } from './state.js';
 
 /** The annotations compared by AnCast++ in the page's Python (bridge/iaa.py), which needs numpy. */
 export async function compare(annotators) {
@@ -83,8 +83,7 @@ export async function take(i, name) {
     toast(e.message, 9000);
   }
   ui.busy = '';
-  ui.drawn = '';
-  render();
+  again();
 }
 
 /**
@@ -97,22 +96,21 @@ export async function setBase(name) {
   update((x) => { x.base = name; });
   const list = differing().filter((i) => baseOf(s, i) !== name && !touched(s, i) && ui.summary.sentences[i].has[name]);
   const kept = differing().filter((i) => baseOf(s, i) !== name && touched(s, i));
-  const again = new Set();
+  const others = new Set();
   try {
     for (const [k, i] of list.entries()) {
       ui.busy = t('moTaking', { k: k + 1, n: list.length });
       render();
-      (await put(i, name)).again.forEach((x) => again.add(x));
+      (await put(i, name)).again.forEach((x) => others.add(x));
     }
     await afterChange();
-    await stamp([...new Set([...list, ...again])]);
+    await stamp([...new Set([...list, ...others])]);
     if (kept.length) toast(t('moBaseKept', { n: kept.length, list: kept.slice(0, 8).map((i) => i + 1).join(', ') }), 9000);
   } catch (e) {
     toast(e.message, 9000);
   }
   ui.busy = '';
-  ui.drawn = '';
-  render();
+  again();
 }
 
 /** How many differences each sentence still has to decide, counted again when the work or a decision changed. */
@@ -129,6 +127,5 @@ export async function countPending() {
   }).catch(() => null);
   if (!counted || ui.pending.key !== key) return;
   ui.pending.list = counted;
-  ui.drawn = '';
-  render();
+  again();
 }

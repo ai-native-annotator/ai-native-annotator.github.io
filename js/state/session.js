@@ -226,6 +226,14 @@ export async function refresh({ detail = true } = {}) {
   render();
 }
 
+let toSentences = false;
+/** The modes that work sentence by sentence: the sentence wave is selected (once, however often this is asked while it is). */
+export function useSentenceWave() {
+  if (toSentences) return;
+  toSentences = true;
+  selectWave(SENTENCE_WAVE).finally(() => { toSentences = false; });
+}
+
 export async function selectWave(name) {
   S.wave = name;
   S.node = null;

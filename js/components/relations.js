@@ -15,7 +15,7 @@
 
 import { h, clear, toast } from '../infra/dom.js';
 import { py } from '../infra/py.js';
-import { t } from '../i18n/index.js';
+import { t, tOr } from '../i18n/index.js';
 import { S, afterChange } from '../state/session.js';
 import './relations-strings.js';
 
@@ -33,8 +33,21 @@ const CONSTANTS = ['author', 'document-creation-time', 'root', 'null-conceiver']
 // the nodes a new relation may name, for the sentence last asked about: {key, list}
 let nodes = null;
 
-const groupName = (group) => (t(`fxGroup.${group}`) === `fxGroup.${group}` ? group : t(`fxGroup.${group}`));
-const isNode = (v) => /^s\d+[A-Za-z]/.test(String(v));
+const groupName = (group) => tOr(`fxGroup.${group}`, group);
+/** The number of the sentence a variable is of (s3x2: 3); 0 for what is not a variable (a constant). */
+export const sentenceOfVar = (v) => Number(/^s(\d+)[A-Za-z]/.exec(String(v ?? ''))?.[1] || 0);
+const isNode = (v) => sentenceOfVar(v) > 0;
+/** A node's words as they are written (Chinese without spaces between its characters). */
+export const wordsOf = (n) => (S.desc?.doc?.lang === 'zh' ? String(n?.words || '').replace(/ /g, '') : String(n?.words || ''));
+/** The menus of a new relation's group and label: the labels are those of the group picked. */
+function groupAndLabel(groups) {
+  const group = h('select', {}, groups.map((x) => h('option', { value: x, text: t(`fxGroup.${x}`) })));
+  const label = h('select', {});
+  const fill = () => label.replaceChildren(...LABELS[group.value].map((x) => h('option', { value: x, text: x })));
+  group.addEventListener('change', fill);
+  fill();
+  return { group, label };
+}
 
 /**
  * One end of a document-level relation as a person reads it and can point at it: its variable,
@@ -42,9 +55,8 @@ const isNode = (v) => /^s\d+[A-Za-z]/.test(String(v));
  * its sentence when it is another.
  */
 function endChip(v, text, here, concept = '') {
-  const m = /^s(\d+)[A-Za-z]/.exec(v);
-  if (!m) return h('span', { class: 'fx-end const', text: t(`fxConst.${v}`) === `fxConst.${v}` ? v : t(`fxConst.${v}`) });
-  const n = Number(m[1]);
+  const n = sentenceOfVar(v);
+  if (!n) return h('span', { class: 'fx-end const', text: tOr(`fxConst.${v}`, v) });
   return h('span', { class: 'fx-end', title: concept ? `${v} / ${concept}「${text}」` : v, 'data-var': v },
     h('span', { class: 'fx-end-var', text: v }), concept ? h('span', { class: 'fx-end-concept', text: ` / ${concept}` }) : `「${text}」`,
     n !== here ? h('sub', { text: t('fxOtherSent', { n }) }) : null);
@@ -72,7 +84,7 @@ function relationRow(r, index, { edit, here, onHover, onJump, conceptOf }) {
   const label = own ? h('select', { class: 'fx-rel-label' },
     [...new Set([...(LABELS[r.group] || []), r.rel])].map((x) => h('option', { value: x, text: x, selected: x === r.rel }))) : h('span', { class: 'fx-rel-label', text: r.rel });
   if (own) label.addEventListener('change', () => relationChanged(() => py('change_doc_relation', { i, origin: r.origin, relation: label.value })));
-  const row = h('div', { class: 'fx-rel', 'data-a': r.a, 'data-b': r.b, 'data-group': r.group },
+  const row = h('div', { class: 'fx-rel', 'data-a': r.a, 'data-b': r.b, 'data-group': r.group, 'data-s': index },
     here === null ? h('button', { class: 'btn sm link fx-rel-at', title: t('fxGoSent', { n: index }), text: t('fxOtherSent', { n: index }), onclick: () => onJump?.(i) }) : null,
     endChip(r.a, r.a_text, here ?? index, concept(r.a)), label, endChip(r.b, r.b_text, here ?? index, concept(r.b)),
     own ? h('button', { class: 'btn sm ghost fx-rel-del', title: t('fxDelete'), text: '✕',
@@ -114,11 +126,7 @@ function addRelation(i, groups = GROUPS) {
     const ends = () => h('select', {}, h('option', { value: '', text: t('fxPick') }),
       CONSTANTS.map((c) => h('option', { value: c, text: t(`fxConst.${c}`) })),
       nodes.list.map((n) => h('option', { value: n.var, text: `${n.var}「${n.text}」${n.sentence !== i + 1 ? ` ${t('fxOtherSent', { n: n.sentence })}` : ''}` })));
-    const group = h('select', {}, groups.map((x) => h('option', { value: x, text: t(`fxGroup.${x}`) })));
-    const label = h('select', {});
-    const fill = () => label.replaceChildren(...LABELS[group.value].map((x) => h('option', { value: x, text: x })));
-    group.addEventListener('change', fill);
-    fill();
+    const { group, label } = groupAndLabel(groups);
     const a = ends();
     const b = ends();
     clear(box, group, a, label, b, h('button', { class: 'btn sm primary', text: t('fxAdd'), onclick: () => {
@@ -133,7 +141,7 @@ function addRelation(i, groups = GROUPS) {
 
 /** A node as a person picks it: its words, else its concept (Chinese words without spaces between characters). */
 const nodeText = (n) => {
-  const words = S.desc?.doc?.lang === 'zh' ? String(n.words || '').replace(/ /g, '') : String(n.words || '');
+  const words = wordsOf(n);
   return words ? `${n.var}「${words}」` : `${n.var} (${n.concept})`;
 };
 
@@ -161,8 +169,7 @@ function endPicker(graphs, onChange) {
     el,
     get value() { return what.value; },
     set(v) {
-      const m = /^s(\d+)[A-Za-z]/.exec(v);
-      where.value = m ? m[1] : 'const';
+      where.value = String(sentenceOfVar(v) || 'const');
       fill();
       what.value = v;
       onChange();
@@ -171,8 +178,9 @@ function endPicker(graphs, onChange) {
 }
 
 /**
- * Every relation of the document that reaches across sentences (temporal, coref), by group and in
- * the order of the sentences, each row saying its sentence; they are changed and removed as in a
+ * Every relation of the document that reaches across sentences (temporal, coref), each group in a
+ * pane of its own (`.fx-rel-rows`, which whoever lays them out lets scroll) and in the order of
+ * the sentences, each row saying its sentence (`data-s`); they are changed and removed as in a
  * sentence. A new one names any two nodes of the document, picked from the menus or by clicking
  * their words in the text (`offer(variable)`: the text hands a clicked node to the end being
  * filled; false when no end is waiting for one). It is kept with the later of its two sentences.
@@ -183,9 +191,9 @@ export function documentRelations(graphs, { onHover = null, onJump = null, open 
   const made = graphs.filter(Boolean);
   const groups = ACROSS.map((group) => {
     const rows = made.flatMap((g) => g.doc.filter((r) => r.group === group).map((r) => relationRow(r, g.index, { edit: true, here: null, onHover, onJump })));
-    return h('div', { class: 'fx-rel-group' },
+    return h('div', { class: 'fx-rel-group', 'data-group': group },
       h('div', { class: 'fx-rel-name' }, groupName(group), h('span', { class: 'fx-rel-count', text: ` ${rows.length}` })),
-      h('div', {}, rows.length ? rows : h('div', { class: 'note', text: t('fxGroupNone') })));
+      h('div', { class: 'fx-rel-rows' }, rows.length ? rows : h('div', { class: 'note', text: t('fxGroupNone') })));
   });
 
   // a new relation: the end last touched is the one a clicked word fills
@@ -200,14 +208,10 @@ export function documentRelations(graphs, { onHover = null, onJump = null, open 
   };
   a.el.addEventListener('focusin', () => mark(a));
   b.el.addEventListener('focusin', () => mark(b));
-  const group = h('select', {}, ACROSS.map((x) => h('option', { value: x, text: t(`fxGroup.${x}`) })));
-  const label = h('select', {});
-  const fill = () => label.replaceChildren(...LABELS[group.value].map((x) => h('option', { value: x, text: x })));
-  group.addEventListener('change', fill);
-  fill();
+  const { group, label } = groupAndLabel(ACROSS);
   const add = h('button', { class: 'btn sm primary fx-rel-add-doc', text: t('fxAdd'), onclick: () => {
     if (!a.value || !b.value) { toast(t('fxNeedEnds'), 5000); return; }
-    const sentences = [a.value, b.value].map((v) => /^s(\d+)[A-Za-z]/.exec(v)).filter(Boolean).map((m) => Number(m[1]));
+    const sentences = [a.value, b.value].map(sentenceOfVar).filter(Boolean);
     if (!sentences.length) { toast(t('fxNeedNode'), 5000); return; }
     // kept with the later sentence: its document step may name the nodes of the ones before it
     relationChanged(() => py('add_doc_relation', { i: Math.max(...sentences) - 1, group: group.value, source: a.value, relation: label.value, target: b.value }));

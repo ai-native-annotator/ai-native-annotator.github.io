@@ -13,7 +13,7 @@ A change of a document-level relation (DOC_OPS) is not the review skill's: relat
 import json
 import re
 
-from common import SENTENCE_WAVE, StepError, event_attr, jsonable, node_key
+from common import SENTENCE_WAVE, StepError, event_attr, jsonable, node_key, var_sentence
 
 
 class Changes:
@@ -81,7 +81,7 @@ class Changes:
         group = str(c.get("group") or "").strip().lstrip(":")
         src, tgt = str(c.get("source") or "").strip(), str(c.get("target") or "").strip()
         rel = str(c.get("relation") or "").strip().lstrip(":")
-        named = [int(m.group(1)) for m in (re.match(r"s(\d+)[A-Za-z]", x) for x in (src, tgt)) if m]
+        named = [n for n in map(var_sentence, (src, tgt)) if n]
         j = max([int(i) + 1] + named) - 1
         try:
             if not src or not tgt:

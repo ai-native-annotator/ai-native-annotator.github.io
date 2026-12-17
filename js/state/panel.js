@@ -57,3 +57,57 @@ export async function applyPanel(name, i, changes) {
   await refresh();
   return r;
 }
+
+/**
+ * The sentence (0-based) a change is about: the one it says (`sentence`), else the one of the
+ * first variable it names; `fallback` when it names none, or one the document does not have.
+ */
+export function changeSentence(c, fallback) {
+  const said = Number(c.sentence);
+  const m = /"s(\d+)[A-Za-z]/.exec(JSON.stringify(c));
+  const at = Number.isInteger(said) && said >= 1 ? said - 1 : m ? Number(m[1]) - 1 : -1;
+  return at >= 0 && at < (S.desc?.doc?.sents?.length || 0) ? at : fallback;
+}
+
+/**
+ * Changes applied each in its own sentence (changeSentence; `idx`: only these of them), the
+ * sentences in order. Returns {results: Map index -> {ok, why}, problems}; a sentence that could
+ * not be changed at all says why for each of its changes.
+ */
+export async function applyBySentence(name, changes, fallback, idx = changes.map((_, k) => k)) {
+  const at = (k) => changeSentence(changes[k], fallback);
+  const results = new Map();
+  const problems = [];
+  for (const i of [...new Set(idx.map(at))].sort((a, b) => a - b)) {
+    const mine = idx.filter((k) => at(k) === i);
+    try {
+      const r = await applyPanel(name, i, mine.map((k) => changes[k]));
+      r.applied.forEach((a, m) => results.set(mine[m], a));
+      problems.push(...r.problems);
+    } catch (err) {
+      mine.forEach((k) => results.set(k, { ok: false, why: err.message }));
+      problems.push(err.message);
+    }
+  }
+  return { results, problems };
+}
+
+/** Sentence i's preview is over; true when there was one. */
+export function clearPreview(i) {
+  if (S.preview?.key !== panelKey(i)) return false;
+  S.preview = null;
+  return true;
+}
+
+/**
+ * The changes picked (`idx`, their places in `changes`) tried on sentence i without changing it,
+ * and kept as the sentence's preview (S.preview), which the views draw in color. `pv`: the answer
+ * when it is already there; `still()`: false when the preview is not wanted any more. Returns
+ * what the page's Python answered (preview_changes), or null when it was not kept.
+ */
+export async function previewPanel(name, i, changes, idx, { pv = null, still = null } = {}) {
+  const got = pv || await py('preview_changes', { i, name, changes: idx.map((k) => changes[k]) });
+  if (still && !still()) return null;
+  S.preview = { key: panelKey(i), lines: got.lines, graph: got.graph, docLines: got.doc_lines || null, n: idx.length, stamp: Date.now() };
+  return got;
+}

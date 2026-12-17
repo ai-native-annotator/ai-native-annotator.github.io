@@ -1,6 +1,6 @@
 /** What Moderate mode remembers: on screen (ui), and for a document, in this browser (session). */
 
-import { S } from '../../state/session.js';
+import { S, render } from '../../state/session.js';
 import { keptValue, keepValue } from '../../infra/db.js';
 
 /** AnCast++'s scores of two annotations of a document, as the table shows them. */
@@ -40,6 +40,9 @@ export const ui = {
  *   remarks     what a model said about a sentence's differences
  *   merged      the pull request the merged version went into
  */
+/** The mode is drawn again, whatever was drawn before. */
+export const again = () => { ui.drawn = ''; render(); };
+
 export const session = (id = S.doc) => keptValue(`moderation:${id}`);
 export const keep = (s, id = S.doc) => { keepValue(`moderation:${id}`, s); };
 export function update(fn) {

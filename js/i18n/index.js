@@ -42,6 +42,12 @@ export function t(key, vars = {}) {
 }
 
 /** Both dictionaries as they are now, for the test that holds them to the same keys. */
+/** t(key), or `fallback` when the page has no such string (a label that came from the data). */
+export function tOr(key, fallback, vars = {}) {
+  const text = t(key, vars);
+  return text === key ? fallback : text;
+}
+
 export function dictionaries() {
   return { zh: ZH, en: EN };
 }

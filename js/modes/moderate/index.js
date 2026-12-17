@@ -16,10 +16,10 @@
  * this browser (IndexedDB), by the document's name (state.js).
  */
 
-import { h, clear } from '../../infra/dom.js';
-import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem } from '../../state/session.js';
+import { h, clear, loading, extLink } from '../../infra/dom.js';
+import { S, SENTENCE_WAVE, onRender, selectItem, useSentenceWave } from '../../state/session.js';
 import { t, getLang } from '../../i18n/index.js';
-import { ui, session, keep, pct, total, baseOf, otherOf, ordered, differing, pendingAt } from './state.js';
+import { ui, session, keep, pct, total, baseOf, otherOf, ordered, differing, pendingAt, again } from './state.js';
 import { reopenComparison, setBase, countPending } from './work.js';
 import { setup } from './setup.js';
 import { drawMain } from './sentence.js';
@@ -44,7 +44,7 @@ function drawList(el) {
     left?.length ? h('button', { class: 'btn sm md-auto-all', disabled: Boolean(ui.busy) || S.running > 0, title: t('moAutoTitle'),
       text: t('moAutoAll', { n: left.length }), onclick: () => adjudicate(left) }) : null,
     ui.busy ? h('div', { class: 'loading md-busy' }, h('span', { class: 'spinner sm' }), ui.busy) : null,
-    s.merged ? h('div', { class: 'md-merged' }, h('a', { href: s.merged.url, target: '_blank', rel: 'noopener', text: t('moMerged', { n: s.merged.number }) })) : null,
+    s.merged ? h('div', { class: 'md-merged' }, extLink(s.merged.url, t('moMerged', { n: s.merged.number }))) : null,
     h('ol', { class: 'fx-sentences' }, ui.summary.sentences.map((x, i) => {
       const n = x.same ? 0 : pendingAt(i);
       const [a, b] = ordered(s, baseOf(s, i), otherOf(s, i) || baseOf(s, i));
@@ -58,7 +58,7 @@ function drawList(el) {
           : h('span', { class: 'md-by', text: s.taken[i]?.edited ? `${baseOf(s, i)}✎` : baseOf(s, i) }));
     })),
     open.length ? null : h('div', { class: 'note md-leave', text: t('moNothingDiffers') }),
-    h('div', { class: 'md-leave' }, h('button', { class: 'btn sm ghost', text: t('moLeave'), onclick: () => { ui.other = true; ui.drawn = ''; render(); } })));
+    h('div', { class: 'md-leave' }, h('button', { class: 'btn sm ghost', text: t('moLeave'), onclick: () => { ui.other = true; again(); } })));
 }
 
 function draw() {
@@ -75,15 +75,15 @@ function draw() {
     return;
   }
   if (S.wave !== SENTENCE_WAVE) {
-    if (!ui.switching) { ui.switching = true; selectWave(SENTENCE_WAVE).finally(() => { ui.switching = false; }); }
+    useSentenceWave();
     return;
   }
   if (!ui.summary || ui.opening) {            // the page was loaded again: the comparison is made again from what was fetched
     if (!ui.opening) {
       ui.opening = reopenComparison(s).catch((e) => { ui.err = e.message; keep(null); })
-        .finally(() => { ui.opening = null; ui.drawn = ''; render(); });
+        .finally(() => { ui.opening = null; again(); });
     }
-    clear(el, h('div', { class: 'loading' }, h('span', { class: 'spinner' }), ui.busy || t('moComparing')));
+    clear(el, loading(ui.busy || t('moComparing')));
     el.dataset.view = '';
     return;
   }

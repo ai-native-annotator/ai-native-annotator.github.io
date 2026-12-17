@@ -297,6 +297,7 @@ body.busy .status::before { content: ""; display: inline-block; width: 10px; hei
 .umr-var.on { background: var(--accent-soft); color: var(--accent); }
 
 /* a change proposed in the right pane (user_panel local_change), on the UMR text and the graph */
+.marked-line { display: block; }
 .mk-add { color: var(--success); font-weight: 600; }
 .mk-del { color: var(--danger); text-decoration: line-through; }
 .mk-chg { color: var(--hi); font-weight: 600; }
@@ -491,8 +492,20 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .fx-show { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
 /* the whole document: each sentence's graph and modal relations under its text */
 .fx-main.whole .fx-article { flex: 3 1 0; max-height: none; }
-.fx-main.whole .fx-doc-below { flex: 2 1 0; border-top: 1px solid var(--line); padding-top: 4px; }
-.fx-art-umr { margin: 2px 0 10px 2.4em; display: grid; gap: 4px; }
+.fx-main.whole .fx-doc-below { flex: 3 1 0; min-height: 9em; overflow: hidden; border-top: 1px solid var(--line); padding: 4px 0 0; gap: 4px; }
+.fx-doc-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+/* temporal and coreference side by side, each scrolling by itself; the form to add one under both */
+.fx-doc-rels { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(6em, 1fr) auto; gap: 6px 10px; }
+.fx-doc-rels .fx-rel-group { display: flex; flex-direction: column; gap: 2px; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.fx-doc-rels .fx-rel-name { padding: 3px 8px; border-bottom: 1px solid var(--line-soft); font-weight: 600; }
+.fx-doc-rels .fx-rel-rows { flex: 1 1 0; min-height: 0; overflow: auto; padding: 2px 4px; }
+.fx-doc-rels .fx-rel-add { grid-column: 1 / -1; }
+/* every sentence's graph and modal relations: folded at the bottom, a pane of its own when open */
+.fx-doc-umr { flex: none; border-top: 1px solid var(--line); padding-top: 4px; }
+.fx-doc-umr > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.fx-doc-umr-body { max-height: 38vh; overflow: auto; margin-top: 4px; }
+.fx-art-umr { margin: 4px 0 10px; display: grid; gap: 4px; justify-items: start; }
+.fx-art-umr pre.block { justify-self: stretch; }
 .fx-art-umr pre.block { margin: 0; font-size: 12.5px; background: var(--panel); }
 .fx-article.vars .fx-art-row .fx-tok[data-vars]::after { content: attr(data-vars); font-family: var(--mono); font-size: 9.5px; color: var(--accent); vertical-align: sub; margin-left: 1px; }
 /* a node's variable beside its words; every place a node is written, marked */

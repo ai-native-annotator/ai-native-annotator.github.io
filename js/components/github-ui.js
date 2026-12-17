@@ -3,7 +3,7 @@
  * of this page, and submit the annotation of the open document as a pull request.
  */
 
-import { h, clear, openModal, closeModal, toast } from '../infra/dom.js';
+import { h, clear, openModal, closeModal, toast, extLink } from '../infra/dom.js';
 import { S, assembled } from '../state/session.js';
 import { py } from '../infra/py.js';
 import { importDocument, openImported, openSettings } from './dialogs.js';
@@ -123,7 +123,7 @@ export async function openSubmit() {
       const r = await submitAnnotation(src, u.text, { note: note.value.trim(), onStep: (k) => { done.textContent = t(`ghStep.${k}`); } });
       docSource(S.doc, src);
       clear(done, h('strong', { text: t(r.updated ? 'ghUpdated' : 'ghSubmitted', { n: r.number }) }), ' ',
-        h('a', { href: r.url, target: '_blank', rel: 'noopener', text: t('ghView') }),
+        extLink(r.url, t('ghView')),
         r.madeBase ? h('div', { class: 'note gh-made', text: t('ghMadeBranch', { base: r.madeBase }) }) : null);
       toast(t(r.updated ? 'ghUpdated' : 'ghSubmitted', { n: r.number }));
     } catch (e) { err.textContent = e.message; done.textContent = ''; }

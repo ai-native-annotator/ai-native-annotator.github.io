@@ -8,7 +8,7 @@
  * the document is open here.
  */
 
-import { h, clear } from '../../infra/dom.js';
+import { h, clear, loading, composing } from '../../infra/dom.js';
 import { S } from '../../state/session.js';
 import { py } from '../../infra/py.js';
 import { renderMarkdown } from '../../components/md.js';
@@ -64,7 +64,7 @@ function toolForm(specs) {
     }
     err.textContent = '';
     call.disabled = true;
-    out.prepend(h('div', { class: 'loading' }, h('span', { class: 'spinner' }), '…'));
+    out.prepend(loading());
     const result = await py('call_tool', { name: spec.name, args }).catch((e) => e.message);
     ui.asked.unshift({ tool: spec.name, args, result });
     call.disabled = false;
@@ -78,7 +78,7 @@ function toolForm(specs) {
       const input = h('input', { type: p.type === 'integer' || p.type === 'number' ? 'number' : 'text', class: 'fx-tool-arg', 'data-arg': name,
         value: name === 'language' ? lang : '', placeholder: p.type === 'array' ? t('fxToolList') : '' });
       input.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+        if (e.key !== 'Enter' || composing(e)) return;
         e.preventDefault();
         e.stopPropagation();          // (Enter is "next sentence" outside a field)
         run();

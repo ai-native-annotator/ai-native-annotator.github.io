@@ -8,10 +8,9 @@ document is therefore kept (Runner.assembled, filled by Output._assembled); sp_b
 throws it away around every call that may change a step.
 """
 import json
-import re
 import types
 
-from common import SENTENCE_WAVE, TYPER, node_key
+from common import SENTENCE_WAVE, TYPER, node_key, var_sentence
 
 
 class Output:
@@ -169,8 +168,7 @@ class Output:
     def _phrase(self, parts, var):
         """A variable as a person reads it: the words it is aligned to, else its concept; a constant
         (author, document-creation-time) as it is."""
-        m = re.match(r"s(\d+)[A-Za-z]", str(var))
-        k = int(m.group(1)) - 1 if m else -1
+        k = var_sentence(var) - 1
         if not 0 <= k < len(parts):
             return str(var)
         lo, hi = (int(x) for x in dict(parts[k]["align"]).get(var, "0-0").split("-"))

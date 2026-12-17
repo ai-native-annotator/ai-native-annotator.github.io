@@ -457,30 +457,64 @@ const check = (label, ok, extra = '') => {
   await settled();
   await page.waitForFunction(() => !document.querySelector('.fx-doc-rels .fx-rel[data-a="s3x"][data-b="s6x"]'));
   check('a relation is removed there too', !/\(s3x :after s6x\)/.test(await exported()));
-  // each sentence has its graph and its modal relations under its text; temporal and coreference come after all of them
+  // the sentences are together; temporal and coreference are two panes below; the graphs are folded at the bottom
+  const folded = await page.evaluate(() => ({
+    rows: document.querySelectorAll('.fx-article > .fx-art-row').length, inText: document.querySelectorAll('.fx-article .fx-art-umr').length,
+    panes: [...document.querySelectorAll('.fx-doc-rels .fx-rel-group')].map((g) => `${g.dataset.group}:${getComputedStyle(g.querySelector('.fx-rel-rows')).overflowY}`).join(),
+    sideBySide: (() => { const [a, b] = [...document.querySelectorAll('.fx-doc-rels .fx-rel-group')].map((g) => g.getBoundingClientRect()); return Math.abs(a.top - b.top) < 2 && b.left > a.right - 1; })(),
+    groups: [...new Set([...document.querySelectorAll('.fx-doc-below .fx-rel')].map((x) => x.dataset.group))].sort().join(),
+    umrOpen: document.querySelector('.fx-doc-umr').open, umrMade: !!document.querySelector('.fx-doc-umr pre'),
+    vars: document.querySelectorAll('.fx-article.vars .fx-tok[data-vars]').length, tools: !!document.querySelector('.fx-main.whole .fx-top .fx-tools'),
+  }));
+  check('the sentences are together; temporal and coreference are two panes side by side, each scrolling by itself; the graphs are folded at the bottom',
+    folded.rows === 14 && folded.inText === 0 && folded.panes === 'temporal:auto,coref:auto' && folded.sideBySide && folded.groups === 'coref,temporal'
+      && !folded.umrOpen && !folded.umrMade && folded.vars > 0 && folded.tools, JSON.stringify(folded));
+  // the panes move together
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await page.evaluate(() => { document.querySelector('.fx-article').scrollTop = 0; });
+  await page.waitForTimeout(600);
+  const follows = await page.evaluate(async () => {
+    const article = document.querySelector('.fx-article');
+    const pane = document.querySelector('.fx-rel-group[data-group="temporal"] .fx-rel-rows');
+    const firstIn = (p) => { const top = p.getBoundingClientRect().top; return Number([...p.querySelectorAll(':scope > [data-s]')].find((r) => r.getBoundingClientRect().bottom > top + 3)?.dataset.s); };
+    const before = pane.scrollTop;
+    const row = article.querySelector('.fx-art-row[data-s="9"]');
+    article.scrollTop += row.getBoundingClientRect().top - article.getBoundingClientRect().top;
+    await new Promise((r) => setTimeout(r, 300));
+    return { scrollable: pane.scrollHeight > pane.clientHeight, before, after: pane.scrollTop, text: firstIn(article), pane: firstIn(pane), max: pane.scrollHeight - pane.clientHeight };
+  });
+  check('scrolling the text brings the panes below to the relations of the sentence now at its top',
+    follows.scrollable && follows.after > follows.before && (follows.pane >= follows.text || follows.after >= follows.max - 2), JSON.stringify(follows));
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { for (const p of document.querySelectorAll('.fx-rel-rows')) p.scrollTop = 0; });
+  const end = page.locator('.fx-rel-group[data-group="temporal"] .fx-rel-rows .fx-end[data-var^="s2"]').first();
+  await end.hover();
+  await page.waitForTimeout(300);
+  const back = await page.evaluate(() => { const a = document.querySelector('.fx-article').getBoundingClientRect(); const r = document.querySelector('.fx-art-row[data-s="2"]').getBoundingClientRect(); return r.top >= a.top - 1 && r.bottom <= a.bottom + 1; });
+  check("pointing at an end of a relation brings the text to that end's sentence", back);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // opened, every sentence's graph with its modal relations (variable and concept)
+  await page.locator('.fx-doc-umr > summary').click();
+  await page.waitForSelector('.fx-doc-umr-body pre');
   await page.locator('.fx-art-umr[data-s="4"] .fx-concept[data-var="s4x"]').hover();
   const lit4 = await page.$$eval('.fx-article .fx-art-row .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`));
   const layout = await page.evaluate(() => ({
-    umr: document.querySelectorAll('.fx-article .fx-art-umr pre[data-umr]').length,
-    groups: [...new Set([...document.querySelectorAll('.fx-article .fx-art-umr .fx-rel')].map((x) => x.dataset.group))].join(),
-    modal: document.querySelector('.fx-article .fx-art-umr .fx-rel .fx-end-concept')?.textContent || '',
-    below: [...new Set([...document.querySelectorAll('.fx-doc-below .fx-rel')].map((x) => x.dataset.group))].sort().join(),
-    after: !!(document.querySelector('.fx-article').compareDocumentPosition(document.querySelector('.fx-doc-below')) & Node.DOCUMENT_POSITION_FOLLOWING),
-    vars: document.querySelectorAll('.fx-article.vars .fx-tok[data-vars]').length,
-    tools: !!document.querySelector('.fx-main.whole .fx-top .fx-tools'),
+    umr: document.querySelectorAll('.fx-doc-umr-body .fx-art-umr pre[data-umr]').length,
+    groups: [...new Set([...document.querySelectorAll('.fx-doc-umr-body .fx-rel')].map((x) => x.dataset.group))].join(),
+    modal: document.querySelector('.fx-doc-umr-body .fx-rel .fx-end-concept')?.textContent || '',
+    last: document.querySelector('.fx-main').lastElementChild.className,
   }));
-  check("every sentence has its UMR and its modal relations (variable and concept) under its text; pointing at a concept marks its words; temporal and coreference come after all the sentences",
-    layout.umr === 14 && layout.groups === 'modal' && layout.modal.length > 0 && layout.below === 'coref,temporal' && layout.after && layout.vars > 0 && layout.tools
+  check("opened, the bottom has every sentence's UMR with its modal relations only (variable and concept); pointing at a concept marks its words in the text",
+    layout.umr === 14 && layout.groups === 'modal' && layout.modal.length > 0 && /fx-doc-umr/.test(layout.last)
       && lit4.length > 0 && lit4.every((x) => x.startsWith('4:')), JSON.stringify(layout) + lit4.join(' '));
   await page.evaluate(() => document.querySelectorAll('.fx-doc-below details[open]').forEach((d) => { d.open = false; }));
   await page.waitForFunction(() => !document.querySelector('.fx-article.picking'));
   await page.locator('.fx-article .fx-art-row .fx-sentence[data-s="4"] .fx-tok[data-vars]').first().click();
   check('a click on a word marks its node in the graph and in the relations', (await page.$$eval('.fx-main .same', (e) => e.length)) >= 2);
   await page.locator('.fx-article .fx-art-row .fx-sentence[data-s="4"] .fx-tok[data-vars]').first().click();
-  await page.uncheck('.fx-show-docUmr');
-  await page.waitForFunction(() => !document.querySelector('.fx-art-umr'));
-  check('the graphs can be folded away', (await page.$$eval('.fx-article .fx-art-row', (e) => e.length)) === 14);
-  await page.check('.fx-show-docUmr');
+  await page.locator('.fx-doc-umr > summary').click();
+  await page.waitForFunction(() => !document.querySelector('.fx-doc-umr pre'));
   await page.locator('.fx-article .fx-art-row').nth(6).locator('.fx-art-num').click();
   await page.waitForFunction(() => /第 7 句/.test(document.querySelector('.fx-title')?.textContent || ''));
   check("a sentence's number goes back to that sentence alone", (await page.getAttribute('.fx-whole', 'aria-pressed')) === 'false' && !(await page.$('.fx-article'))

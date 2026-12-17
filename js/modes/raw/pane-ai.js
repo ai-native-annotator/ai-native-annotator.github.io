@@ -12,17 +12,17 @@
  * re-run to check that the skill now does what the person wanted.
  */
 
-import { h, clear, toast, diffView } from '../../infra/dom.js';
+import { h, clear, toast, diffView, loading } from '../../infra/dom.js';
 import { S, onRender, render, nodeKey, saveOutput, selectNode, assembled } from '../../state/session.js';
 import { runNode } from '../../state/runner.js';
-import { runPanel, applyPanel, panelKey, panelTitle } from '../../state/panel.js';
+import { runPanel, applyPanel, panelKey, panelTitle, previewPanel, clearPreview } from '../../state/panel.js';
 import { reflect, applyToFiles } from './reflect.js';
 import { openEditor } from './pane-skills.js';
 import { py } from '../../infra/py.js';
 import { lineDiff, hunks, stable } from '../../infra/diff.js';
 import { edited } from '../../services/skill-files.js';
 import { t } from '../../i18n/index.js';
-import { changeLine } from '../../components/change-line.js';
+import { changeList } from '../../components/change-line.js';
 
 let open = 2;
 const drafts = new Map();          // node key -> text typed in ③
@@ -164,19 +164,18 @@ async function showPreview(p, item, pv = null) {
   if (!idx.length) {
     p.result = new Map();
     p.lost = [];
-    if (S.preview?.key === panelKey(item)) S.preview = null;
+    clearPreview(item);
     render();
     return;
   }
   try {
-    pv = pv || await py('preview_changes', { i: item, name: p.name, changes: idx.map((k) => p.changes[k]) });
+    pv = await previewPanel(p.name, item, p.changes, idx, { pv });
   } catch (err) {
     toast(err.message, 6000);
     return;
   }
   p.result = new Map(pv.applied.map((a, n) => [idx[n], a]));
   p.lost = pv.problems.filter((x) => !/^change \d+/.test(x));
-  S.preview = { key: panelKey(item), lines: pv.lines, graph: pv.graph, n: idx.length, stamp: Date.now() };
   if (item === S.item && S.tab !== 'graph' && S.tab !== 'umr') S.tab = 'umr';
   render();
 }
@@ -226,16 +225,9 @@ function proposalBox(p) {
   return h('div', { class: 'proposal change-proposal' },
     h('h4', { text: t('panelSummary') }),
     h('div', { text: p.summary || '—' }),
-    p.changes.length ? h('div', { class: 'change-list' }, p.changes.map((c, k) => {
-      const box = h('input', { type: 'checkbox', checked: p.picked[k] });
-      box.addEventListener('change', () => { p.picked[k] = box.checked; showPreview(p, S.item); });
-      const res = p.result.get(k);
-      return h('div', { class: `change-item${res && !res.ok ? ' failed' : ''}` },
-        h('label', {}, box, h('span', { class: 'change-op', text: changeLine(c) })),
-        c.reason ? h('div', { class: 'note', text: c.reason }) : null,
-        res && !res.ok ? h('div', { class: 'err', text: t('panelCannot', { why: res.why }) }) : null,
-        res?.var && res.var !== c.var ? h('div', { class: 'note', text: t('panelNewVar', { a: c.var, b: res.var }) }) : null);
-    })) : h('div', { class: 'note', text: t('panelNoChanges') }),
+    p.changes.length ? changeList(p.changes, { picked: p.picked, results: p.result, cannot: (why) => t('panelCannot', { why }), onPick: () => showPreview(p, S.item),
+      after: (c, k, res) => (res?.var && res.var !== c.var ? h('div', { class: 'note', text: t('panelNewVar', { a: c.var, b: res.var }) }) : null) })
+      : h('div', { class: 'note', text: t('panelNoChanges') }),
     p.lost?.length ? h('div', { class: 'warn', text: p.lost.join(t('listSep')) }) : null,
     p.toolCalls.length ? h('details', {}, h('summary', { text: t('panelTools', { n: p.toolCalls.length }) }),
       p.toolCalls.map((c) => h('div', { class: 'note mono', text: `${c.tool}(${JSON.stringify(c.args)}) → ${String(c.result).slice(0, 160)}` }))) : null,
@@ -341,7 +333,7 @@ function draw() {
       modes.includes('edit') ? modeCard(1, t('m1'), t('m1Desc'), m1) : null,
       modes.includes('corrected') ? modeCard(2, t('m2'), t('m2Desc'), m2) : null,
       modes.includes('told') ? modeCard(3, t('m3'), t('m3Desc'), m3) : null) : null,
-    s.busy ? h('div', { class: 'loading' }, h('span', { class: 'spinner' }), t('thinking')) : null,
+    s.busy ? loading(t('thinking')) : null,
     proposalView(s),
     s.history.length ? h('div', { class: 'history' }, h('h4', { text: t('history') }),
       s.history.slice().reverse().map((x) => h('div', { class: 'turn' },

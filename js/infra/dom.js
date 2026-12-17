@@ -52,6 +52,19 @@ export function closeModal() {
   fn?.();
 }
 
+/** "This is being worked on": a spinner and what it is (`sm`: the small one, inside a line). */
+export function loading(text = '…', { sm = false, tag = 'div' } = {}) {
+  return h(tag, { class: 'loading' }, h('span', { class: `spinner${sm ? ' sm' : ''}` }), text);
+}
+
+/** A link that opens in a tab of its own. */
+export function extLink(href, text, attrs = {}) {
+  return h('a', { href, target: '_blank', rel: 'noopener', ...attrs, text });
+}
+
+/** A key pressed while an input method is composing a character: it is not a key of the page's. */
+export const composing = (e) => e.isComposing || e.keyCode === 229;
+
 export function download(name, text, type = 'text/plain;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = h('a', { href: url, download: name });

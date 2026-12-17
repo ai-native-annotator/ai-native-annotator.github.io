@@ -3,7 +3,7 @@ mode): what the model doubted, what the checks reported, and what the graph itse
 """
 import re
 
-from common import CONVERT, GENERATE_WAVE, SENTENCE_WAVE
+from common import CONVERT, GENERATE_WAVE, SENTENCE_WAVE, var_sentence
 from tools import skill_tools
 
 
@@ -92,9 +92,9 @@ class Flags:
         again."""
         by_sentence = {}
         for v in variables or ():
-            m = re.match(r"s(\d+)[A-Za-z]", str(v or ""))
-            if m:
-                by_sentence.setdefault(int(m.group(1)) - 1, set()).add(str(v))
+            n = var_sentence(v)
+            if n:
+                by_sentence.setdefault(n - 1, set()).add(str(v))
         for i, names in by_sentence.items():
             for n in self._steps(GENERATE_WAVE, i):
                 if n.get("doubts"):

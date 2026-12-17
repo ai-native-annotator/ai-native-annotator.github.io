@@ -18,19 +18,18 @@
  * sentence again: what it decided is opened and asked once more.
  */
 
-import { h, clear, toast, download } from '../../infra/dom.js';
-import { S, render, selectItem, sentenceGraph } from '../../state/session.js';
-import { runPanel, applyPanel } from '../../state/panel.js';
+import { h, clear, toast, download, loading, composing, extLink } from '../../infra/dom.js';
+import { S, selectItem, sentenceGraph } from '../../state/session.js';
+import { runPanel, applyPanel, applyBySentence } from '../../state/panel.js';
 import { py } from '../../infra/py.js';
-import { changeLine } from '../../components/change-line.js';
+import { changeLine, changeList, markedLines } from '../../components/change-line.js';
 import { setMode } from '../../state/modes.js';
 import { t } from '../../i18n/index.js';
-import { ui, session, update, SCORES, COMPARE, CHANGE, pct, total, hash, resultText, baseOf, othersOf, otherOf, closedOf, ordered, differing, pendingAt } from './state.js';
+import { ui, session, update, SCORES, COMPARE, CHANGE, pct, total, hash, resultText, baseOf, othersOf, otherOf, closedOf, ordered, differing, pendingAt, again } from './state.js';
 import { take } from './work.js';
 import { adjudicate, adjudicateAgain, reviewAgain, dismiss } from './adjudicate.js';
 
 const busy = () => Boolean(ui.busy) || S.running > 0 || ui.asking !== null || Boolean(ui.hint?.busy);
-const again = () => { ui.drawn = ''; render(); };
 
 // ------------------------------------------------------------------ deciding
 
@@ -91,16 +90,8 @@ async function applyOwn(i, it) {
   if (!p || busy()) return;
   ui.hint.busy = true;
   again();
-  const where = (c) => { const n = Number(c.sentence); return Number.isInteger(n) && n >= 1 && n <= total() ? n - 1 : i; };
-  let failed = null;
-  try {
-    for (const k of [...new Set(p.changes.map(where))].sort((a, b) => a - b)) {
-      const r = await applyPanel(CHANGE, k, p.changes.filter((c) => where(c) === k));
-      failed = failed || r.applied.find((a) => !a.ok);
-    }
-  } catch (e) {
-    failed = { why: e.message };
-  }
+  const { results } = await applyBySentence(CHANGE, p.changes, i);
+  const failed = [...results.values()].find((a) => !a.ok);
   if (failed) toast(t('fxCannot', { why: failed.why }), 8000);
   else update((s) => { s.closed = s.closed || {}; s.closed[i] = { ...(s.closed[i] || {}), [it.key]: 'own' }; });
   ui.hint = failed ? { ...ui.hint, busy: false } : null;
@@ -112,7 +103,7 @@ function ownBox(i, it, hint) {
   const input = h('input', { type: 'text', class: 'md-own-text', value: hint.text || '', placeholder: t('moOwnPlaceholder'), disabled: hint.busy });
   input.addEventListener('input', () => { hint.text = input.value; });
   input.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing(e)) return;
     if (e.key === 'Escape') { ui.hint = null; again(); }
     if (e.key === 'Enter') { e.preventDefault(); askOwn(i, it, input.value.trim()); }
   });
@@ -122,12 +113,11 @@ function ownBox(i, it, hint) {
     h('div', { class: 'row' }, input,
       h('button', { class: 'btn sm md-own-ask', disabled: hint.busy, text: t('moOwnAsk'), onclick: () => askOwn(i, it, input.value.trim()) }),
       h('button', { class: 'btn sm ghost', disabled: hint.busy, text: t('cancel'), onclick: () => { ui.hint = null; again(); } })),
-    hint.busy ? h('div', { class: 'loading' }, h('span', { class: 'spinner sm' }), t('fxThinking')) : null,
+    hint.busy ? loading(t('fxThinking'), { sm: true }) : null,
     hint.err ? h('div', { class: 'err', text: hint.err }) : null,
     p ? h('div', { class: 'md-own-proposal' },
       h('div', { text: p.summary || (p.changes.length ? '' : t('fxNoChanges')) }),
-      p.changes.length ? h('div', { class: 'change-list' }, p.changes.map((c) => h('div', { class: 'change-item' },
-        h('span', { class: 'change-op', text: changeLine(c) }), c.reason ? h('div', { class: 'note', text: c.reason }) : null))) : null,
+      p.changes.length ? changeList(p.changes) : null,
       p.changes.length ? h('div', { class: 'row' },
         h('button', { class: 'btn sm primary md-own-apply', disabled: hint.busy, text: t('moOwnApply', { n: p.changes.length }), onclick: () => applyOwn(i, it) })) : null) : null);
 }
@@ -194,8 +184,8 @@ function changesBlock(s, i, items, away) {
 }
 
 const AD = { del: 'ad-sug', add: 'ad-not', chg: 'ad-not' };
-const coloured = (list) => list.map((ln) => h('span', { class: `md-line${ln.some((x) => x.m) ? ' differs' : ''}` }, ln.map((x) => (x.m ? h('span', { class: AD[x.m] || '', text: x.t }) : x.t))));
-const prLink = (who) => (who?.url ? h('a', { href: who.url, target: '_blank', rel: 'noopener', class: 'note', text: who.number ? t('moOpenPr', { n: who.number }) : t('moBranch', { name: who.branch || who.name }) }) : null);
+const coloured = (list) => markedLines(list, { cls: (m) => AD[m] || '', line: 'md-line' });
+const prLink = (who) => (who?.url ? extLink(who.url, who.number ? t('moOpenPr', { n: who.number }) : t('moBranch', { name: who.branch || who.name }), { class: 'note' }) : null);
 
 /** The main view: the adjudicated version's sentence now, in three colours (shared, chosen here, not taken). */
 function mainColumn(s, i, g, ov) {
@@ -300,7 +290,7 @@ function remarks(s, i, open) {
   const buttons = h('div', { class: 'row' },
     h('button', { class: 'btn sm md-ask', disabled: busy(), text: t('moAsk'), onclick: () => ask([i]) }),
     open.length > 1 ? h('button', { class: 'btn sm md-ask-all', disabled: busy(), text: t('moAskAll', { n: open.length }), onclick: () => ask(open) }) : null,
-    ui.asking !== null ? h('span', { class: 'loading' }, h('span', { class: 'spinner sm' }), t('moAsking', { n: ui.asking + 1 })) : null);
+    ui.asking !== null ? loading(t('moAsking', { n: ui.asking + 1 }), { sm: true, tag: 'span' }) : null);
   if (!r) return h('div', { class: 'md-remarks' }, buttons);
   return h('div', { class: 'md-remarks' }, h('h4', { class: 'fx-h', text: `${t('moModel')}${r.model ? ` · ${r.model}` : ''}` }),
     r.summary ? h('div', { class: 'md-summary', text: r.summary }) : null,

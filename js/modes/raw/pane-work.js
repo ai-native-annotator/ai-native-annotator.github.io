@@ -13,7 +13,8 @@
  * re-runs with the hint (Shift+Enter: a new line), Esc closes it.
  */
 
-import { h, clear, pretty, toast, diffView } from '../../infra/dom.js';
+import { markedLines } from '../../components/change-line.js';
+import { h, clear, pretty, toast, diffView, loading, composing } from '../../infra/dom.js';
 import { S, SENTENCE_WAVE, GENERATE_WAVE, onRender, render, selectNode, resetNode, saveOutput, startItem, sentenceGraph } from '../../state/session.js';
 import { generateAll } from '../../state/generate.js';
 import { runNode, runNext, confirmNode, confirmAndNext } from '../../state/runner.js';
@@ -82,7 +83,7 @@ function reviewCard(d) {
     area.value = d.hint || '';
     area.addEventListener('keydown', (e) => {
       // an IME composing Chinese commits with Enter: that Enter is not ours
-      if (e.isComposing || e.keyCode === 229) return;
+      if (composing(e)) return;
       if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         hintBox.querySelector('.hint-go').click();
@@ -325,7 +326,7 @@ async function graphTab(out) {
     clear(out, previewBanner(pv), graphPanel(pv.graph));
     return;
   }
-  if (!out.querySelector('.graph-panel')) clear(out, h('div', { class: 'loading' }, h('span', { class: 'spinner' }), '…'));
+  if (!out.querySelector('.graph-panel')) clear(out, loading());
   try {
     const g = await sentenceGraph(S.item);
     if (S.tab !== 'graph') return;
@@ -343,7 +344,7 @@ async function umrTab(out) {
     const pv = previewHere();
     if (pv) {
       // the changes in color on the penman text: added, gone (struck through), changed
-      const lines = pv.lines.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
+      const lines = markedLines(pv.lines);
       clear(out, previewBanner(pv), h('pre', { class: 'block penman-preview' }, lines),
         h('details', {}, h('summary', { text: t('previewBefore') }), h('pre', { class: 'block', text: g.text || '' })));
       return;

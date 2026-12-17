@@ -20,11 +20,11 @@
  */
 
 import { toast } from '../../infra/dom.js';
-import { S, render, status } from '../../state/session.js';
+import { S, status } from '../../state/session.js';
 import { runPanel, applyPanel } from '../../state/panel.js';
 import { py } from '../../infra/py.js';
 import { t } from '../../i18n/index.js';
-import { ui, session, update, CHANGE, baseOf, closedOf } from './state.js';
+import { ui, session, update, CHANGE, baseOf, closedOf, again } from './state.js';
 
 export const STAGES = ['concept', 'nodes', 'attributes', 'relations', 'document'];
 const ADJUDICATE = 'adjudicate';
@@ -32,7 +32,6 @@ const REVIEW = 'adjudicate_review';
 /** A review names at most this many places. */
 const POINTS = 3;
 
-const again = () => { ui.drawn = ''; render(); };
 const progress = (i, what) => { ui.busy = t('moAutoAt', { n: i + 1, what }); status(ui.busy); again(); };
 
 /** One stage of one sentence: asked, decided, applied. Returns how many places were decided. */

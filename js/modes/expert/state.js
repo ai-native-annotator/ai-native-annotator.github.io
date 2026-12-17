@@ -21,7 +21,7 @@ export const ui = {
   drawn: '',
   switching: false,
   // which folding parts are open (they stay as they are from sentence to sentence)
-  open: { umr: true, graph: false, tools: false, docUmr: true, addRel: false, notes: false, vars: true },
+  open: { umr: true, graph: false, tools: false, docUmr: false, addRel: false, notes: false, vars: true },
 };
 
 export const docKey = () => `${S.skillset}|${S.doc}`;

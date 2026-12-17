@@ -47,6 +47,16 @@ class StepError(Exception):
     pass
 
 
+_VAR = re.compile(r"s(\d+)[A-Za-z]")
+
+
+def var_sentence(v):
+    """The number of the sentence a variable is of ("s3x2": 3); 0 for what is not a variable (a
+    constant such as author, nothing)."""
+    m = _VAR.match(str(v or ""))
+    return int(m.group(1)) if m else 0
+
+
 def jsonable(x):
     """Annotations, sentences, tuples, sets -> plain JSON values."""
     if dataclasses.is_dataclass(x) and not isinstance(x, type):

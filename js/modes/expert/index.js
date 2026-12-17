@@ -22,14 +22,14 @@
  * proposal on screen, else goes to the next sentence; Shift+Enter goes back (in the whole document, Enter only applies a proposal).
  */
 
-import { h, clear, toast } from '../../infra/dom.js';
-import { S, SENTENCE_WAVE, onRender, render, selectWave, selectItem, sentenceGraph } from '../../state/session.js';
+import { h, clear, toast, loading, composing } from '../../infra/dom.js';
+import { S, SENTENCE_WAVE, onRender, render, selectItem, sentenceGraph, useSentenceWave } from '../../state/session.js';
 import { generateDocument, regenerateSentence } from '../../state/generate.js';
-import { runPanel, applyPanel, panelKey } from '../../state/panel.js';
+import { runPanel, panelKey, changeSentence, applyBySentence, previewPanel, clearPreview } from '../../state/panel.js';
 import { stop } from '../../state/runner.js';
 import { py } from '../../infra/py.js';
 import { graphPanel } from '../../components/graph-panel.js';
-import { changeLine } from '../../components/change-line.js';
+import { changeLine, changeList, markedLines } from '../../components/change-line.js';
 import { relationsBlock } from '../../components/relations.js';
 import { currentChoice, route } from '../../services/models/index.js';
 import { openSettings, exportAs } from '../../components/dialogs.js';
@@ -37,7 +37,7 @@ import { KEYS, readJson, writeJson } from '../../infra/local.js';
 import { t, getLang } from '../../i18n/index.js';
 import { freeKey } from '../../state/modes.js';
 import { ui, CHANGE, docKey, total, hasGraph, remember } from './state.js';
-import { sentenceLine, light, spanOf, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox, boxAt } from './edit.js';
+import { sentenceLine, lightVars, editableUmr, editConcept, editSpan, editAttr, editRole, pickPlace, closeBox, boxAt } from './edit.js';
 import { toolsBlock } from './tools.js';
 import { drawDocument } from './document.js';
 import { renderMarkdown } from '../../components/md.js';
@@ -93,16 +93,8 @@ async function regenerate(hint) {
 
 // ------------------------------------------------------------------ the chat: proposals
 
-/** The sentence (0-based) a change of a whole-document proposal is about. */
-function sentenceOf(c) {
-  const said = Number(c.sentence);
-  if (Number.isInteger(said) && said >= 1) return said - 1;
-  const m = /"s(\d+)[A-Za-z]/.exec(JSON.stringify(c));
-  return m ? Number(m[1]) - 1 : -1;
-}
-
 /** The sentence a change is about: the one it says, else the one that was on screen when it was asked for. */
-const whereOf = (p, k) => { const at = sentenceOf(p.changes[k]); return at >= 0 && at < total() ? at : p.item; };
+const whereOf = (p, k) => changeSentence(p.changes[k], p.item);
 const pickedAt = (p, i) => p.changes.map((_, k) => k).filter((k) => p.picked[k] && whereOf(p, k) === i);
 
 /** The picked changes of the shown sentence, tried on its graph and drawn in color (nothing is changed). */
@@ -114,17 +106,16 @@ async function preview() {
   if (made === ui.previewed) return;
   ui.previewed = made;
   if (!idx.length) {
-    if (S.preview?.key === panelKey(i)) { S.preview = null; render(); }
+    if (clearPreview(i)) render();
     return;
   }
   try {
-    const pv = await py('preview_changes', { i, name: p.name, changes: idx.map((k) => p.changes[k]) });
-    if (ui.previewed !== made) return;
+    const pv = await previewPanel(p.name, i, p.changes, idx, { still: () => ui.previewed === made });
+    if (!pv) return;
     pv.applied.forEach((a, n) => p.results.set(idx[n], a));
-    S.preview = { key: panelKey(i), lines: pv.lines, graph: pv.graph, docLines: pv.doc_lines || null, n: idx.length, stamp: Date.now() };
   } catch (err) {
     idx.forEach((k) => p.results.set(k, { ok: false, why: err.message }));
-    if (S.preview?.key === panelKey(i)) S.preview = null;
+    clearPreview(i);
   }
   render();
 }
@@ -182,24 +173,12 @@ function discard() {
 async function apply() {
   const p = ui.proposal;
   if (!p || S.running) return;
-  const where = [...new Set(p.changes.map((_, k) => (p.picked[k] ? whereOf(p, k) : -1)).filter((i) => i >= 0))].sort((a, b) => a - b);
-  let ok = 0;
-  let n = 0;
-  const problems = [];
+  const idx = p.changes.map((_, k) => k).filter((k) => p.picked[k]);
   ui.proposal = null;
-  for (const i of where) {
-    const idx = pickedAt(p, i);
-    n += idx.length;
-    try {
-      const r = await applyPanel(p.name, i, idx.map((k) => p.changes[k]));
-      r.applied.forEach((a, m) => p.results.set(idx[m], a));
-      ok += r.applied.filter((a) => a.ok).length;
-      problems.push(...r.problems);
-    } catch (err) {
-      idx.forEach((k) => p.results.set(k, { ok: false, why: err.message }));
-      problems.push(err.message);
-    }
-  }
+  const { results, problems } = await applyBySentence(p.name, p.changes, p.item, idx);
+  results.forEach((a, k) => p.results.set(k, a));
+  const ok = [...results.values()].filter((a) => a.ok).length;
+  const n = idx.length;
   p.closed = `${t('fxApplied', { ok, n })}${problems.length ? ` ${problems.slice(0, 3).join(t('listSep'))}` : ''}`;
   S.preview = null;
   render();
@@ -225,19 +204,10 @@ function proposalView(p) {
   const sentences = new Set(p.changes.map((_, k) => (p.picked[k] ? whereOf(p, k) : -1)).filter((i) => i >= 0)).size;
   return h('div', { class: 'fx-proposal' },
     h('div', { text: p.summary || (p.changes.length ? '' : t('fxNoChanges')) }),
-    p.changes.length ? h('div', { class: 'change-list' }, p.changes.map((c, k) => {
-      const at = whereOf(p, k);
-      const res = p.results.get(k);
-      const box = h('input', { type: 'checkbox', checked: p.picked[k], disabled: !live });
-      box.addEventListener('change', () => { p.picked[k] = box.checked; ui.previewed = ''; render(); });
+    p.changes.length ? changeList(p.changes, { picked: p.picked, disabled: !live, results: p.results, cannot: (why) => t('fxCannot', { why }),
+      onPick: () => { ui.previewed = ''; render(); }, rowClass: (c, k) => (whereOf(p, k) === S.item ? 'here' : ''),
       // a change of a whole-document proposal is looked at in its own sentence
-      const jump = at >= 0
-        ? h('button', { class: `btn sm link fx-jump${at === S.item ? ' here' : ''}`, title: t('fxJump', { n: at + 1 }), text: t('fxOtherSent', { n: at + 1 }), onclick: () => go(at) }) : null;
-      return h('div', { class: `change-item${res && !res.ok ? ' failed' : ''}${at === S.item ? ' here' : ''}` },
-        h('label', {}, box, jump, h('span', { class: 'change-op', text: changeLine(c) })),
-        c.reason ? h('div', { class: 'note', text: c.reason }) : null,
-        res && !res.ok ? h('div', { class: 'err', text: t('fxCannot', { why: res.why }) }) : null);
-    })) : null,
+      before: (c, k) => { const at = whereOf(p, k); return h('button', { class: `btn sm link fx-jump${at === S.item ? ' here' : ''}`, title: t('fxJump', { n: at + 1 }), text: t('fxOtherSent', { n: at + 1 }), onclick: () => go(at) }); } }) : null,
     toolsUsed(p),
     live ? h('div', { class: 'row' },
       h('button', { class: 'btn primary fx-apply', disabled: !n || S.running > 0,
@@ -253,7 +223,7 @@ function drawChat(el) {
     e.quote ? h('blockquote', { class: 'fx-quote', title: quoteLine(e.quote), text: e.quote.text.length > 160 ? `${e.quote.text.slice(0, 160)}…` : e.quote.text }) : null, h('div', { text: e.text }))
     : e.who === 'ai' ? h('div', { class: 'fx-turn ai' }, assistantTurn(e))
       : h('div', { class: 'fx-turn note err', text: e.text }))),
-  ui.thinking ? h('div', { class: 'loading' }, h('span', { class: 'spinner' }), t('fxThinking')) : null);
+  ui.thinking ? loading(t('fxThinking')) : null);
   log.scrollTop = log.scrollHeight;
   // the questions noted: how many, the list when asked for, and the file
   const n = notesOf().length;
@@ -270,7 +240,7 @@ function drawChat(el) {
 function chatSkeleton() {
   const area = h('textarea', { rows: 3, class: 'fx-say' });
   area.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter' || e.shiftKey) return;
+    if (composing(e) || e.key !== 'Enter' || e.shiftKey) return;
     e.preventDefault();
     const text = area.value.trim();
     if (!text || ui.thinking || S.running > 0) return;
@@ -338,7 +308,7 @@ function commentOn(q, ev) {
       h('button', { class: 'btn sm fx-comment-note', text: t('fxCommentNote'), onclick: note })),
   ], { cls: 'fx-comment', onClose: () => document.removeEventListener('mousedown', outside, true) });
   area.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing(e)) return;
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); box.close(); }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
@@ -363,16 +333,15 @@ function sentenceView(g, i) {
   const shown = pv ? pv.graph : g;
   // the sentence's UMR as the file has it: its graph (with a proposal's changes in color), then its
   // document-level annotation as written, variables and all (the same relations are below, in words)
-  const marked = (list) => list.map((ln) => h('span', { style: 'display:block' }, ln.map((x) => (x.m ? h('span', { class: `mk-${x.m}`, text: x.t }) : x.t))));
-  const lines = pv ? marked(pv.lines) : editableUmr(g);
+  const lines = pv ? markedLines(pv.lines) : editableUmr(g);
   // a proposal's changes of the document-level relations are in color too
-  const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', marked(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
+  const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', markedLines(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
   const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}`, 'data-umr': g.index }, lines, docText);
   // what is open stays open from sentence to sentence (the drawing starts closed)
   const fold = (name, summary, body) => remember(h('details', { class: `fx-${name}` }, h('summary', { text: summary }), body), name);
   const byVar = new Map(g.nodes.map((n) => [n.var, n]));
   const hint = h('input', { type: 'text', class: 'fx-hint', placeholder: t('fxRegenHint') });
-  hint.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); regenerate(hint.value.trim()); } });
+  hint.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); regenerate(hint.value.trim()); } });
   return [
     fold('umr', t('fxUmr'), [pv ? null : h('div', { class: 'note fx-umr-help', text: t('fxUmrHelp') }), text]),
     // a concept, an attribute or a relation's label is changed where it is drawn (not while a proposal is shown on it)
@@ -380,7 +349,7 @@ function sentenceView(g, i) {
       ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, v, ev), onSpan: (v, ev) => editSpan(g, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
     h('h3', { class: 'fx-h', text: t('fxDoc') }),
     // pointing at a relation marks the words of its ends that are in this sentence
-    h('div', { 'data-s': g.index }, relationsBlock(g, { edit: true, onHover: (vars) => light((vars || []).map((v) => spanOf(byVar.get(v))).filter(Boolean)) })),
+    h('div', { 'data-s': g.index }, relationsBlock(g, { edit: true, onHover: lightVars(byVar) })),
     h('div', { class: 'fx-actions' },
       h('button', { class: 'btn fx-regen', disabled: S.running > 0, text: t('fxRegen'), onclick: () => regenerate(hint.value.trim()) }), hint,
       h('span', { class: 'grow' }),
@@ -509,7 +478,7 @@ async function drawMain(el) {
   if (!hasGraph(i)) { clear(el, head, S.generating ? null : emptyView(i)); return; }
   const key = `${docKey()}|${i}|${S.graphStamp}`;
   if (ui.graph?.key !== key) {
-    if (!el.querySelector('.graph-panel')) clear(el, head, h('div', { class: 'loading' }, h('span', { class: 'spinner' }), '…'));
+    if (!el.querySelector('.graph-panel')) clear(el, head, loading());
     try {
       const g = await sentenceGraph(i);
       if (S.item !== i || S.mode !== 'expert' || ui.view !== 'sentence') return;
@@ -528,7 +497,7 @@ function draw() {
   const el = document.getElementById('focus');
   if (S.mode !== 'expert' || !S.desc) return;
   if (S.wave !== SENTENCE_WAVE) {          // the sentences are the sentence wave's items
-    if (!ui.switching) { ui.switching = true; selectWave(SENTENCE_WAVE).finally(() => { ui.switching = false; }); }
+    useSentenceWave();
     return;
   }
   if (ui.doc !== docKey()) Object.assign(ui, { doc: docKey(), view: 'sentence', log: [], proposal: null, graph: null, whole: null, tools: null, asked: [], previewed: '', drawn: '' });

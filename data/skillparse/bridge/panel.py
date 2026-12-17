@@ -14,7 +14,7 @@ import json
 import os
 import re
 
-from common import CONVERT, GENERATE, GENERATE_WAVE, PANEL_KEYS, TOKENIZER, StepError, jsonable
+from common import CONVERT, GENERATE, GENERATE_WAVE, PANEL_KEYS, TOKENIZER, StepError, jsonable, var_sentence
 from prompts import emit_schema, prompt_value, retry_note
 from tools import skill_tools, tool_spec
 
@@ -180,7 +180,7 @@ class Panel:
             raise
         for c in (changes or []):
             if c.get("op") in self.DOC_OPS:
-                named = [int(m.group(1)) for m in (re.match(r"s(\d+)[A-Za-z]", str(c.get(k) or "")) for k in ("source", "target")) if m]
+                named = [n for n in (var_sentence(c.get(k)) for k in ("source", "target")) if n]
                 given = c.get("sentence") if isinstance(c.get("sentence"), int) else i + 1
                 c["sentence"] = min(max([given] + named), len(self.doc.sents))
         run["output"], run["model"] = output, model
@@ -218,7 +218,7 @@ class Panel:
             for k, (start, group) in enumerate(marks):
                 end = marks[k + 1][0] if k + 1 < len(marks) else len(text)
                 for a, rel, b in triple.findall(text[start:end]):
-                    named = [int(m.group(1)) for m in (re.match(r"s(\d+)[A-Za-z]", x) for x in (a, b)) if m]
+                    named = [n for n in map(var_sentence, (a, b)) if n]
                     n = max([x for x in named if x in numbers] + [int(it["index"])])
                     if (a, rel, b) not in by[n].setdefault(group, []):
                         by[n][group].append((a, rel, b))

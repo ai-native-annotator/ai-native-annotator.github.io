@@ -50,7 +50,8 @@
 | `js/state/modes.js` | 四种模式的切换 |
 | `js/components/graph-panel.js` · `graph-view.js` | 一句的图：词、SVG、文档级关系；把图画成 SVG |
 | `js/components/penman-view.js` | 把一步的输出写成 Penman（`<node: …>` / `<outside: …>`）；document 一步的节点编号写成 full span 和概念，`docNodes` 列出它能指的节点 |
-| `js/components/relations.js` · `change-line.js` | 文档级关系的查看和修改；一条改动写成一行 |
+| `js/components/relations.js` · `change-line.js` | 文档级关系的查看和修改（也是 `sentenceOfVar`、`wordsOf` 的所在）；改动：一条写成一行（`changeLine`）、一组改动的列表（`changeList`，专家、Raw、审定都用它）、带颜色标记的文本行（`markedLines`） |
+| 共用的小件 | 写新代码前先看这里有没有：`infra/dom.js` 的 `loading`（转圈）、`extLink`（新标签页的链接）、`composing`（输入法正在组字的按键）、`download`；`i18n` 的 `tOr`（没有这条文案时用备用文字）；`state/panel.js` 的 `changeSentence`、`applyBySentence`（改动按句应用）、`previewPanel` / `clearPreview`（改动的彩色预览）；`state/session.js` 的 `useSentenceWave`；Python `bridge/common.py` 的 `var_sentence` |
 | `js/components/dialogs.js` · `github-ui.js` | 设置、导入、导出、询问是否恢复暂存；GitHub 菜单（打开仓库里的文件、提交标注） |
 | `js/components/layout.js` · `timer.js` · `md.js` | 四栏折叠；计时；skill.md 的 Markdown 渲染 |
 | `js/modes/raw/` | Raw 模式的四个栏：`pane-context.js`（阶段、for_each 项、上下文窗口）、`pane-skills.js`（Skill 栏和文件编辑器）、`pane-work.js`（图、输出、输入、问答、提示词、工具调用、UMR 文本，步骤树和运行栏）、`pane-ai.js` · `reflect.js`（右栏 AI：改这一句的图，改 skill） |
@@ -576,7 +577,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
    UMR 文本里也一样（`modes/expert/edit.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。
 6. 「值得先看的地方」（`sentence_flags(i)`，列表里的数量是 `flag_counts()`）：整篇生成时模型在每句的 `doubts` 里写下最没把握的地方（`{var, note}`，存在那一句 generate 阶段的 `umr_generate` 步骤上）；另外按规则查：PropBank 里没有的义项（`no-frame`）、框架里没有的编号角色（`role`）、没有 aspect 的事件、没有时间关系的事件、没对着任何字的节点、还没展开的占位，以及转换和载入时报的问题。都是按现在的图现算的，改好了就消失。
 6. 「重新生成这句」= 这一句 generate 阶段的 `umr_generate` 步骤带提示重跑、`convert`、确认（`regenerateSentence`）。「确认，下一句」只是翻到下一句并记下看过（`skillparse_reviewed`）。
-7. 全文视图（`document.js`，`ui.view === 'document'`）：上面是全文（`sentenceLine`：每句一行，token 各一个 span，`data-s` 是句号、`data-k` 是 token 号），下面是 `documentRelations(graphs)`（`components/relations.js`）：每一句 `graph(i).doc` 里 temporal 和 coref 两组的关系合在一起，改标签和删除同单句一样；新关系的两端可以是全文任何节点，`add_doc_relation` 的 `i` 取两端里靠后的那一句（它的文档步骤才能指前面句子的节点）。加关系的表单开着时，点文章里的词把那个词上的节点交给正在选的一端（`offer`）。每句下面是它的 `editableUmr` 和 modal 关系（`relationsBlock(g, {groups: ['modal']})`，`ui.open.docUmr` 关掉就收起）；词后面的变量名是 `data-vars`（CSS `::after`，`ui.open.vars`）；temporal 和 coref 在所有句子之后。顶上是 `toolsBlock`。点词或变量走 `markSame(v)`：`#focus` 里所有 `[data-var=v]` 加 `.same`。标词都走 `edit.js` 的 `light([{s, lo, hi}])`：关系行、UMR 里的概念和变量标文章里的词；文章里的词反过来标它参与的关系行。
+7. 全文视图（`document.js`，`ui.view === 'document'`）：上面是全文（`sentenceLine`：每句一行，token 各一个 span，`data-s` 是句号、`data-k` 是 token 号），下面是 `documentRelations(graphs)`（`components/relations.js`）：每一句 `graph(i).doc` 里 temporal 和 coref 两组的关系合在一起，改标签和删除同单句一样；新关系的两端可以是全文任何节点，`add_doc_relation` 的 `i` 取两端里靠后的那一句（它的文档步骤才能指前面句子的节点）。加关系的表单开着时，点文章里的词把那个词上的节点交给正在选的一端（`offer`）。句子都在上面一块（`.fx-article`）；下面 temporal 和 coref 各一个自己滚动的窗口（`documentRelations` 的 `.fx-rel-rows`，行上有 `data-s`）；最下面折叠着每句的 `editableUmr` 和 modal 关系（`.fx-doc-umr`，`ui.open.docUmr`，打开时才生成）。窗口联动在 `document.js`：文章滚动时（`follow`）下面每个窗口滚到 `data-s` 不小于文章顶上那一句的第一行；鼠标指着关系的一端（`.fx-end[data-var]`）时文章滚到那一端的句子；`quiet` / `moved` 两个时间戳防止互相触发。词后面的变量名是 `data-vars`（CSS `::after`，`ui.open.vars`）。顶上是 `toolsBlock`。点词或变量走 `markSame(v)`：`#focus` 里所有 `[data-var=v]` 加 `.same`。标词都走 `edit.js` 的 `light([{s, lo, hi}])`：关系行、UMR 里的概念和变量标文章里的词；文章里的词反过来标它参与的关系行。
 
 **学徒（`modes/apprentice/`）**
 
