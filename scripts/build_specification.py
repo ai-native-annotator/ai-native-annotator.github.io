@@ -375,6 +375,127 @@ def table(src):
     return "\n".join(out)
 
 
+# The six other pictures of the site have no text in them either (the letters are outlines). Each is
+# written here as what it shows, read off the picture (June 2025): a lattice as "value -> the finer
+# values under it" (a value under two coarser ones is listed under both), the document-level
+# picture as its template and its notes.
+DIAGRAMS = {
+    "personLattice.svg": """### Diagram: the lattice of `:refer-person` values
+
+From coarse to fine; use the finest value the language distinguishes.
+
+- `:refer-person` -> `non-3rd`, `non-1st`
+- `non-3rd` -> `1st`, `2nd`
+- `non-1st` -> `2nd`, `3rd`
+- `1st` -> `1st-inclusive`, `1st-exclusive`""",
+    "numberLattice.svg": """### Diagram: the lattice of `:refer-number` values
+
+From coarse to fine; use the finest value the language distinguishes.
+
+- `:refer-number` -> `singular`, `non-singular`
+- `non-singular` -> `paucal`, `plural`
+- `paucal` -> `dual`, `non-dual-paucal`
+- `plural` -> `non-dual-paucal`, `non-trial-paucal`, `greater-plural`
+- `non-dual-paucal` -> `trial`, `non-trial-paucal`""",
+    "aspectLattice-types.svg": """### Diagram: the lattice of `:aspect` values
+
+From coarse to fine; a value is used when no finer one under it can be decided.
+
+- `:aspect` -> `generic`, `habitual`, `imperfective`, `process`
+- `imperfective` -> `state`, `atelic-process`
+- `process` -> `atelic-process`, `perfective`
+- `atelic-process` -> `activity`, `iterative`, `endeavor`
+- `perfective` -> `endeavor`, `performance`
+- `state` -> `reversible-state`, `irreversible-state`, `inherent-state`, `point-state`
+- `activity` -> `directed-activity`, `undirected-activity`
+- `endeavor` -> `semelfactive`, `directed-endeavor`, `undirected-endeavor`
+- `performance` -> `inceptive`, `incremental-accomplishment`, `nonincremental-accomplishment`, `directed-achievement`
+- `directed-achievement` -> `reversible-directed-achievement`, `irreversible-directed-achievement`""",
+    "discourseRelationsLattice.svg": """### Diagram: the lattice of discourse relations
+
+The arrows of the picture, from a relation to the ones it points to (coarser on the left, the finest,
+written as roles, on the right).
+
+- Discourse relations -> `or`, `and-but`
+- `or` -> `exclusive-disj`, `inclusive-disj`
+- `exclusive-disj` -> `:apprehensive`
+- `and-but` -> `and`, `and-unexpected`, `and-contrast`, `but-91`
+- `and-unexpected` -> `and`, `unexpected-co-occurrence-91`
+- `and-contrast` -> `and`, `contrast-91`
+- `but-91` -> `unexpected-co-occurrence-91`, `contrast-91`
+- `and` -> `consecutive`, `additive`
+- `consecutive` -> `:purpose`, `:manner`, `:cause`, `:condition`, `:temporal`
+- `additive` -> `:temporal`, `:pure-addition`, `:substitute`
+- `unexpected-co-occurrence-91` -> `:concession`, `:concessive-condition`
+- `contrast-91` -> `:subtraction`""",
+    "nonverbalPredLattices.svg": """### Diagram: the lattices of nonprototypical predication
+
+Five groups; an arrow goes from a roleset to the finer ones under it.
+
+- Possession: `have-possession-91` (`:ARG1` possessor, `:ARG2` possession) -> `thetic-possession-91`
+  (`:ARG1` possessor, `:ARG2` possession), `pred-possession-91` (`:ARG1` possession, `:ARG2` possessor)
+- Location: `have-place-91` (`:ARG1` theme, `:ARG2` location) -> `thetic-location-91` (`:ARG1` theme,
+  `:ARG2` location), `pred-location-91` (`:ARG1` location, `:ARG2` theme); `exist-91` (`:ARG1` theme) ->
+  `thetic-location-91`
+- Property predication: `have-mod-91` (`:ARG1` entity, `:ARG2` modifier)
+- Equational: `identity-91` (`:ARG1` theme, `:ARG2` equated referent)
+- Object predication: `have-role-91` (`:ARG1` 1st entity, `:ARG2` (optional) 2nd entity, `:ARG3` object
+  category of the 1st entity, `:ARG4` object category of the 2nd entity) -> `have-rel-role-92` (`:ARG1`
+  1st entity, `:ARG2` 2nd entity (acquaintance/kin), `:ARG3` role of the 1st entity, `:ARG4` role of the
+  2nd entity), `have-org-role-92` (`:ARG1` office holder, `:ARG2` organization, `:ARG3` title or office
+  held, `:ARG4` job description, `:ARG5` relationship basis)""",
+    "DocumentLevelGraph.svg": """### Diagram: the template of a document-level annotation
+
+```
+(s0 / sentence
+    :coref ((v2 :same-entity v1)
+            (v2 :same-event v1)
+            (v2 :subset-of v1))
+    :temporal ((v2 :before v1)
+               (v2 :after v1)
+               (v2 :contained v1)
+               (v2 :overlap v1)
+               (document-creation-time :before(etc.) v1)
+               (past-reference :depends-on t1)
+               (present-reference :depends-on t1)
+               (future-reference :depends-on t1)
+               (root :depends-on t1))
+    :modal ((root :modal author)
+            (COGNIZER :full-affirmative v1)
+            (COGNIZER :partial-affirmative v1)
+            (COGNIZER :neutral-affirmative v1)
+            (COGNIZER :neutral-negative v1)
+            (COGNIZER :partial-negative v1)
+            (COGNIZER :full-negative v1)
+            (COGNIZER :unspecified v1)
+            (COGNIZER :neutral-affirmative have-condition)
+            (have-condition :full-affirmative(etc.) v1)
+            (have-condition :full-affirmative(etc.) v2)
+            (COGNIZER :partial-affirmative purpose)
+            (purpose :full-affirmative(etc.) v2)))
+```
+
+The notes of the picture:
+
+- The variable is always `s0`.
+- Arguments are variables from the sentence.
+- Relations read RIGHT-TO-LEFT.
+- For establishing tense, use `document-creation-time` with any of the `:temporal` relations.
+- For vague temporal expressions, use `past-reference`, `present-reference` or `future-reference`. The
+  relation for all of these is always `:depends-on`.
+- For fixed dates, use `:depends-on` with a `root` constant.
+- `(root :modal author)` is always the top relation (author may be numbered).
+- The cognizer is either `author` (may be numbered in dialogues, like `author-2`), or a variable from
+  the sentence. The 2nd argument is an event or person (for non-author cognizers) variable.
+- The use of `:condition` at the sentence level triggers this: the relation between the cognizer and
+  `have-condition` is always `:neutral-affirmative`; the relations between `have-condition` and the
+  clauses it joins are whatever is appropriate for the clause.
+- The use of `:purpose` at the sentence level triggers this: the relation between the cognizer and
+  `purpose` is always `:partial-affirmative`; the relation between `purpose` and the `:purpose` clause
+  is whatever is appropriate for the clause.""",
+}
+
+
 def page(name, src):
     body = src.split("<body>", 1)[-1].split("</body>")[0]
     out = []
@@ -392,7 +513,7 @@ def page(name, src):
         elif m.group(4) is not None:
             out += [table(m.group(4)), ""]
         elif m.group(5):
-            out += ["(The page shows a diagram here: %s%s)" % (SITE, m.group(5)), ""]
+            out += [DIAGRAMS[os.path.basename(m.group(5))], "", "(Read off the picture %s%s)" % (SITE, m.group(5)), ""]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
 
 
