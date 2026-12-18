@@ -30,7 +30,7 @@ import { stop } from '../../state/runner.js';
 import { py } from '../../infra/py.js';
 import { graphPanel } from '../../components/graph-panel.js';
 import { changeLine, changeList, markedLines } from '../../components/change-line.js';
-import { relationsBlock } from '../../components/relations.js';
+import { relationsBlock, documentLines } from '../../components/relations.js';
 import { currentChoice, route } from '../../services/models/index.js';
 import { openSettings, exportAs } from '../../components/dialogs.js';
 import { KEYS, readJson, writeJson } from '../../infra/local.js';
@@ -62,6 +62,9 @@ async function go(i) {
   if (i !== S.item) await selectItem(i);
   else if (back) render();
 }
+
+/** The groups of document-level relations the single sentence shows (the others are with the whole document). */
+const HERE = ['modal'];
 
 /** The whole document in the middle, or back to the sentence it was left at. */
 function showDocument(on) {
@@ -332,10 +335,11 @@ function sentenceView(g, i) {
   const pv = S.preview?.key === panelKey(i) ? S.preview : null;
   const shown = pv ? pv.graph : g;
   // the sentence's UMR as the file has it: its graph (with a proposal's changes in color), then its
-  // document-level annotation as written, variables and all (the same relations are below, in words)
+  // modal annotation as written, variables and all (the same relations are below, in words)
   const lines = pv ? markedLines(pv.lines) : editableUmr(g);
-  // a proposal's changes of the document-level relations are in color too
-  const docText = pv?.docLines ? h('span', { class: 'fx-umr-doc fx-doc-preview' }, '\n', markedLines(pv.docLines)) : h('span', { class: 'fx-umr-doc', text: `\n\n${g.document || ''}` });
+  // of the document-level annotation only the modal relations are here (temporal and coreference
+  // are in the whole-document view); a proposal's changes of any of them are in color
+  const docText = h('span', { class: `fx-umr-doc${pv?.docLines ? ' fx-doc-preview' : ''}` }, '\n', markedLines(documentLines(g, HERE, pv?.docLines)));
   const text = h('pre', { class: `block${pv ? ' penman-preview' : ''}`, 'data-umr': g.index }, lines, docText);
   // what is open stays open from sentence to sentence (the drawing starts closed)
   const fold = (name, summary, body) => remember(h('details', { class: `fx-${name}` }, h('summary', { text: summary }), body), name);
@@ -347,9 +351,10 @@ function sentenceView(g, i) {
     // a concept, an attribute or a relation's label is changed where it is drawn (not while a proposal is shown on it)
     fold('graph', t('fxGraph'), graphPanel(shown, { onPick: (v) => nameInChat(g, v), docRelations: false, help: t('fxGraphHelp'),
       ...(pv ? {} : { onConcept: (v, ev) => editConcept(g, v, ev), onSpan: (v, ev) => editSpan(g, v, ev), onAttr: (a, ev) => editAttr(i, a, ev), onEdge: (e, ev) => editRole(i, e, ev) }) })),
-    h('h3', { class: 'fx-h', text: t('fxDoc') }),
+    h('h3', { class: 'fx-h', text: t('fxModal') }),
+    h('div', { class: 'note fx-modal-note' }, t('fxModalNote'), ' ', h('button', { class: 'btn link fx-to-whole', text: t('fxWholeBtn'), onclick: () => showDocument(true) })),
     // pointing at a relation marks the words of its ends that are in this sentence
-    h('div', { 'data-s': g.index }, relationsBlock(g, { edit: true, onHover: lightVars(byVar) })),
+    h('div', { 'data-s': g.index }, relationsBlock(g, { edit: true, groups: HERE, onHover: lightVars(byVar) })),
     h('div', { class: 'fx-actions' },
       h('button', { class: 'btn fx-regen', disabled: S.running > 0, text: t('fxRegen'), onclick: () => regenerate(hint.value.trim()) }), hint,
       h('span', { class: 'grow' }),

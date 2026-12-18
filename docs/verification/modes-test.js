@@ -92,39 +92,45 @@ const check = (label, ok, extra = '') => {
   check('the places to look at first are listed: what the model said it doubted, and what the checks found (a sense PropBank lacks)',
     flags.some((f) => /模型不确定「它」义项不确定：也可能是 02/.test(f)) && flags.some((f) => /PropBank 里没有这个义项/.test(f)), flags.join(' | '));
   check('and the list of sentences counts them', /⚠\d/.test(await page.textContent('.fx-sentences li >> nth=1')), await page.textContent('.fx-sentences li >> nth=1'));
-  check("the UMR text is the sentence's graph and then its document-level annotation as the file writes it; the drawing is folded",
-    /\(s2x \/ 它-01[\s\S]*\(s2s0 \/ sentence[\s\S]*:coref \(\(s1x :same-event s2x\)\)/.test(await page.textContent('.fx-umr pre'))
-      && await page.evaluate(() => document.querySelector('.fx-umr').open && !document.querySelector('.fx-graph').open));
-  let rels = await page.$$eval('.fx-rel', (els) => els.map((e) => [...e.querySelectorAll('.fx-end')].map((x) => x.textContent).join(' → ')
-    + ' :' + (e.querySelector('select.fx-rel-label')?.value || e.querySelector('.fx-rel-label')?.textContent)));
-  check('a relation written with the earlier sentence is with the later one, in words, with the other sentence named',
-    rels.some((r) => /「玳」句1 → s2x「它」 :same-event/.test(r)), rels.join(' | '));
-  check('each end of a relation is its variable and its words', rels.some((r) => /^s1x「玳」/.test(r)), rels.join(' | '));
-
-  const coref = page.locator('.fx-rel-group:has(.fx-rel-name:text-is("共指")) .fx-rel').first();
-  await coref.locator('select.fx-rel-label').selectOption('subset-of');
-  await settled();
-  await page.waitForSelector('.fx-rel');
-  let umr = await page.textContent('.fx-umr pre');
+  const umrText = await page.textContent('.fx-umr pre');
+  check("the UMR text is the sentence's graph and then its modal annotation as the file writes it (temporal and coreference are with the whole document); the drawing is folded",
+    /\(s2x \/ 它-01[\s\S]*\(s2s0 \/ sentence {4}:modal \(\(root :modal author\)\s+\(author :full-affirmative s2x\)\)\)$/.test(umrText) && !/:coref|:temporal/.test(umrText)
+      && await page.evaluate(() => document.querySelector('.fx-umr').open && !document.querySelector('.fx-graph').open), umrText);
+  const here = await page.evaluate(() => ({
+    groups: [...new Set([...document.querySelectorAll('.fx-main .fx-rel')].map((x) => x.dataset.group))].join(),
+    ends: [...document.querySelectorAll('.fx-main .fx-rel')].map((e) => [...e.querySelectorAll('.fx-end')].map((x) => x.textContent).join(' → ')).join(' | '),
+    note: document.querySelector('.fx-modal-note')?.textContent || '' }));
+  check('below it only the modal relations of the sentence, each end its variable and its concept; a note says where the others are',
+    here.groups === 'modal' && /s2x \/ 它-01/.test(here.ends) && /整篇/.test(here.note), JSON.stringify(here));
   const exported = async () => {
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.fx-export')]);
     return require('fs').readFileSync(await dl.path(), 'utf8');
   };
-  check("a relation's label can be changed, and the file has it", /\(s1x :subset-of s2x\)/.test(await exported()));
   await page.click('.fx-rel-add summary');
   await page.waitForSelector('.fx-rel-form select');
   const form = page.locator('.fx-rel-form select');
-  await form.nth(0).selectOption('temporal');
-  await form.nth(1).selectOption('s1x');
-  await form.nth(2).selectOption('after');
+  check('a relation added here is a modal one', (await form.nth(0).locator('option').allTextContents()).join() === '情态');
+  await form.nth(1).selectOption('null-conceiver');
+  await form.nth(2).selectOption('full-negative');
   await form.nth(3).selectOption('s2x');
   await page.click('.fx-rel-form button');
   await settled();
-  check('a relation can be added between two nodes picked by their words', /\(s1x :after s2x\)/.test(await exported()));
+  check('a modal relation can be added between two ends picked by their words', /\(null-conceiver :full-negative s2x\)/.test(await exported()));
   await page.waitForSelector('.fx-rel');
-  await page.evaluate(() => [...document.querySelectorAll('.fx-rel')].find((e) => e.querySelector('select.fx-rel-label')?.value === 'after').querySelector('.fx-rel-del').click());
+  check('and the UMR text has it', /\(null-conceiver :full-negative s2x\)/.test(await page.textContent('.fx-umr pre')));
+  await page.evaluate(() => [...document.querySelectorAll('.fx-main .fx-rel')].find((e) => e.querySelector('select.fx-rel-label')?.value === 'full-negative').querySelector('.fx-rel-del').click());
   await settled();
-  check('and deleted', !/\(s1x :after s2x\)/.test(await exported()));
+  check('and deleted', !/\(null-conceiver :full-negative s2x\)/.test(await exported()));
+  // the temporal and coreference relations are with the whole document: the note goes there
+  await page.click('.fx-to-whole');
+  await page.waitForSelector('.fx-doc-rels .fx-rel[data-a="s1x"][data-b="s2x"]');
+  await page.locator('.fx-doc-rels .fx-rel[data-a="s1x"][data-b="s2x"] select.fx-rel-label').selectOption('subset-of');
+  await settled();
+  check("the note goes to the whole document, where a coreference relation's label is changed, and the file has it", /\(s1x :subset-of s2x\)/.test(await exported()));
+  await page.click('.fx-sentences li >> nth=1');
+  await page.waitForFunction(() => /第 2 句/.test(document.querySelector('.fx-title')?.textContent || ''));
+  await page.waitForSelector('.fx-rel');
+  let umr = await page.textContent('.fx-umr pre');
 
   // the chat: this sentence
   await page.waitForSelector('.fx-main .fx-umr pre');
@@ -385,21 +391,33 @@ const check = (label, ok, extra = '') => {
   check('and its preview is the sentence\'s document-level annotation with the relation added and the one removed marked',
     across.marks.includes('add:(s2x :after s4x)') && across.marks.includes('del:(document-creation-time :before s4x)') && /^\(s4s0 \/ sentence\n {4}:temporal \(/.test(across.text) && /\)\)$/.test(across.text),
     `${across.marks.join(' | ')}\n${across.text}`);
+  // a proposal's change of a temporal relation is not hidden in the sentence, which otherwise shows only the modal ones
+  const mixed = await page.evaluate(async () => {
+    const { documentLines } = await import('./js/components/relations.js');
+    const { py } = await import('./js/infra/py.js');
+    const g = await py('graph', { i: 3 });
+    const pv = await py('preview_changes', { i: 3, name: 'global_change', changes: [{ op: 'add_doc_relation', group: 'temporal', source: 's2x', relation: 'after', target: 's4x' }] });
+    const text = (ls) => ls.map((l) => l.map((x) => (x.m ? `[${x.m}]${x.t}` : x.t)).join('')).join('\n');
+    return { plain: text(documentLines(g, ['modal'])), marked: text(documentLines(g, ['modal'], pv.doc_lines)) };
+  });
+  check("the sentence's own text keeps the modal relations, and with a proposal also the relation it changes",
+    /^\(s4s0 \/ sentence\n {4}:modal \(/.test(mixed.plain) && !/temporal/.test(mixed.plain) && /\)\)$/.test(mixed.plain)
+      && /\n {4}:temporal \(\[add\]\(s2x :after s4x\)\)\n {4}:modal \(/.test(mixed.marked) && !/document-creation-time/.test(mixed.marked) && /\)\)$/.test(mixed.marked), `${mixed.plain}\n--\n${mixed.marked}`);
+  await page.click('.fx-whole');
+  await page.waitForSelector('.fx-doc-rels .fx-rel-add > summary');
+  await page.locator('.fx-doc-rels .fx-rel-add > summary').click();
+  await page.waitForSelector('.fx-end-pick.active');
+  await page.locator('.fx-article .fx-sentence[data-s="1"] .fx-tok').first().click();
+  await page.locator('.fx-article .fx-sentence[data-s="2"] .fx-tok').first().click();
+  await page.locator('.fx-doc-rels .fx-rel-form > select').nth(0).selectOption('coref');
+  await page.locator('.fx-doc-rels .fx-rel-form > select').nth(1).selectOption('subset-of');
+  await page.click('.fx-rel-add-doc');
+  await settled();
+  check('a relation to an earlier sentence can be added while that sentence still has a step to do',
+    /\(s1x :subset-of s2x\)/.test(await exported()), await page.textContent('#toast'));
+  await page.locator('.fx-doc-rels .fx-rel-add > summary').click();
   await page.click('.fx-sentences li >> nth=1');
   await page.waitForFunction(() => /第 2 句/.test(document.querySelector('.fx-title')?.textContent || ''));
-  await page.waitForSelector('.fx-rel-add summary');
-  await page.click('.fx-rel-add summary');
-  await page.waitForSelector('.fx-rel-form select');
-  const f2 = page.locator('.fx-rel-form select');
-  await f2.nth(0).selectOption('coref');
-  await f2.nth(1).selectOption('s1x');
-  await f2.nth(2).selectOption('subset-of');
-  await f2.nth(3).selectOption('s2x');
-  await page.click('.fx-rel-form button');
-  await settled();
-  await page.waitForSelector('.fx-umr pre');
-  check('a relation to an earlier sentence can be added while that sentence still has a step to do',
-    /\(s1x :subset-of s2x\)/.test(await page.textContent('.fx-umr pre')), await page.textContent('#toast'));
 
   // ---- a person's own tool calls, in expert mode
   // (the block was opened for an earlier sentence, and stays as it was left)

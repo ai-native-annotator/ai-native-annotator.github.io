@@ -113,7 +113,38 @@ export function relationsBlock(g, { edit = false, onHover = null, groups = null 
       h('div', { class: 'fx-rel-name', text: groupName(group) }),
       h('div', {}, rs.map((r) => relationRow(r, g.index, { edit, here: g.index, onHover, conceptOf }))));
   }).filter(Boolean);
-  return h('div', { class: 'fx-rels' }, rows.length ? rows : h('div', { class: 'note', text: t('fxDocNone') }), edit ? addRelation(i, groups || GROUPS) : null);
+  return h('div', { class: 'fx-rels' }, rows.length ? rows : h('div', { class: 'note', text: t(groups ? 'fxGroupNone' : 'fxDocNone') }), edit ? addRelation(i, groups || GROUPS) : null);
+}
+
+/**
+ * A sentence's document-level annotation as the file writes it, as marked lines (lists of {t, m},
+ * for markedLines), with only the relations of `groups`. `marked`: the lines of a proposal's
+ * preview (panel_preview's doc_lines) instead of the relations as they are; a relation of another
+ * group that the proposal changes stays, so that the change is not hidden.
+ */
+export function documentLines(g, groups, marked = null) {
+  let rows;
+  if (marked) {
+    let group = '';
+    rows = marked.slice(1).map((line) => {
+      group = /^\s*:([\w-]+) \($/.exec(line[0]?.t || '')?.[1] || group;
+      let parts = line.slice(1);
+      while (parts.length && parts[parts.length - 1].t === ')') parts = parts.slice(0, -1);
+      return { group, parts };
+    }).filter((r) => (groups.includes(r.group) || r.parts.some((x) => x.m)) && r.parts.map((x) => x.t).join('') !== '(root :modal author)');
+  } else rows = g.doc.filter((r) => groups.includes(r.group)).map((r) => ({ group: r.group, parts: [{ t: `(${r.a} :${r.rel} ${r.b})` }] }));
+  // the root's fixed relation is written in the file and is not one of the sentence's relations
+  const root = '(root :modal author)';
+  if (groups.includes('modal') && (g.document || '').includes(root)) rows.unshift({ group: 'modal', parts: [{ t: root }] });
+  const lines = [[{ t: `(s${g.index}s0 / sentence` }]];
+  // the groups in the file's order
+  for (const group of [...new Set(GROUPS.concat(rows.map((r) => r.group)))].filter((x) => rows.some((r) => r.group === x))) {
+    const head = `    :${group} (`;
+    rows.filter((r) => r.group === group).forEach((r, k) => lines.push([{ t: k ? ' '.repeat(head.length) : head }, ...r.parts]));
+    lines[lines.length - 1].push({ t: ')' });
+  }
+  lines[lines.length - 1].push({ t: ')' });
+  return lines;
 }
 
 function addRelation(i, groups = GROUPS) {

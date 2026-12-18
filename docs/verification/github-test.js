@@ -216,10 +216,13 @@ function fakeGitHub() {
   await mode('manual');
   await openFile();
   await generate();
-  await page.click('.fx-sentences li >> nth=1');
-  await page.waitForSelector('.fx-rel');
-  await page.locator('.fx-rel-group:has(.fx-rel-name:text-is("共指")) .fx-rel').first().locator('select.fx-rel-label').selectOption('subset-of');
+  // (temporal and coreference relations are changed with the whole document)
+  await page.click('.fx-whole');
+  await page.waitForSelector('.fx-doc-rels .fx-rel[data-a="s1x"][data-b="s2x"]');
+  await page.locator('.fx-doc-rels .fx-rel[data-a="s1x"][data-b="s2x"] select.fx-rel-label').selectOption('subset-of');
   await settled();
+  await page.click('.fx-sentences li >> nth=1');
+  await page.waitForSelector('.fx-main .fx-rel');
   await page.click('.fx-graph > summary');
   await page.waitForSelector('.fx-graph .graph-svg [data-var="s2x"] .g-concept.editable');
   await page.click('.fx-graph .graph-svg [data-var="s2x"] .g-concept.editable');
