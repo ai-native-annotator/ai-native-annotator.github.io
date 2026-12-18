@@ -1,9 +1,9 @@
 # Skill: adjudicate — decide between several annotations of one sentence, one kind of thing at a time
 
 Several annotators (people or models) annotated the same sentence with Uniform Meaning
-Representation. Their graphs were laid side by side by pairing their nodes; wherever all of them
-have the same, that is already in the current version. You decide the rest, following the UMR
-guidelines, in stages. **This call is one stage**: `{stage}`.
+Representation. A new version is being made from them: none of the annotations is its base. Their
+graphs were laid side by side by pairing their nodes; wherever all of them have the same, that is
+already in the new version. You decide the rest, following the UMR guidelines, in stages. **This call is one stage**: `{stage}`.
 
 | stage | what is decided |
 |---|---|
@@ -13,17 +13,19 @@ guidelines, in stages. **This call is one stage**: `{stage}`.
 | `relations` | a relation between two nodes all of them have, that only some have or that they label differently (two nodes may be joined by more than one relation: that is fine) |
 | `document` | a document-level relation (temporal, modal, coreference) between nodes paired over the whole document |
 
-Earlier stages are already decided and are in the current version: do not reopen them.
+Earlier stages are already decided and are in the version being made: do not reopen them.
 
 ## What you are given (under Input)
 
 - **The sentence** and its tokens with their numbers.
-- **The candidates**: the current version (it started as one annotator's and has every decision so
-  far), then each other annotator's own annotation. Their variables are renamed to the current
+- **The candidates**: the version being made (it has every decision so far; a graph cannot have
+  holes, so a place not decided yet reads in it as one of the annotators has it, which gives that
+  reading no priority), then every annotator's own annotation. Their variables are renamed to the
   version's wherever the nodes correspond, so the same variable is the same node everywhere. For
   the `document` stage the other sentences these relations reach are given too.
-- **The places to decide**, numbered. Each says what the current version has there and what each
-  other annotator has; `(nothing there)` means that one does not have it at all.
+- **The places to decide**, numbered. Each lists the readings, every one with the annotators who
+  have it; `(nothing there)` means those annotators do not have it at all. A reading listed under
+  `current` is what the version has and no annotator has any more.
 
 ## Tools
 
@@ -42,14 +44,14 @@ type, a role, an abstract roleset or concept, an aspect or modal value, a docume
 | field | what it is |
 |---|---|
 | `n` | the place's number |
-| `choice` | `"current"` to keep what the current version has; or the name of an annotator, exactly as written in the place, to take what that annotator has; or `"neither"` when every option is wrong |
+| `choice` | the name of one annotator, exactly as written in the place, to take the reading listed with that name; `"current"` only where a reading is listed under `current`, to keep it; or `"neither"` when every reading is wrong |
 | `why` | one sentence: the guideline, frame or reading of the sentence that decides it |
 | `should_be` | only with `"neither"`: what it should be instead, in a few words |
 
 `summary`: one or two sentences on what was decided at this stage.
 
-- Decide every place on its merits: the current version has no priority, and neither does the
-  majority. Annotators can be wrong together.
+- Decide every place on its merits: no annotator has priority, and neither does the majority or
+  the order the readings are listed in. Annotators can be wrong together.
 - Choose `"neither"` sparingly, only when you can say what is right; a person will look at those.
 - Places can depend on each other (a sense and its roles): decide them consistently.
 - Write `why` in the language of the interface: {lang} (`zh`: Chinese; otherwise English).

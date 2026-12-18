@@ -24,11 +24,13 @@ export const ui = {
  *
  *   src         where the merged version goes
  *   annotators  [{name, number, branch, url, sha, text}], each one's whole file
- *   base        the annotator a sentence is taken from unless the moderator says otherwise
- *   taken       {sentence: {from, agreed, mark, edited}}: whose annotation the sentence started as
- *               (its base), whether everybody had the same, and whether it was changed since
- *   closed      {sentence: {key: 'refused' | 'own'}}: the differences decided without taking the
- *               other's change: left as the base has it, or settled in the moderator's own words
+ *   base        the first annotator: the seed (see work.js); nobody chooses it
+ *   taken       {sentence: {from, agreed, mark, edited}}: the sentence's seed (whose reading an
+ *               undecided place has for now), whether everybody had the same, and whether the
+ *               sentence was changed since
+ *   closed      {sentence: {key: 'refused' | 'own' | 'model'}}: the differences decided without a
+ *               change of the version: for the reading it already has ('refused': the other
+ *               reading was not taken; 'model': a model decided so), or in the moderator's own words
  *   known       {sentence: {mark, keys}}: the differences the sentence had when it was last looked
  *               at, and what the sentence was then: a difference that appears after the moderator
  *               changed the sentence themselves is their decision, not one to make
@@ -58,10 +60,10 @@ export const total = () => S.desc?.doc?.sents?.length || 0;
 export const hash = (text) => { let n = 0; for (let k = 0; k < text.length; k++) n = (n * 31 + text.charCodeAt(k)) | 0; return n; };
 export const resultText = (g) => `${g?.penman || ''}\n${g?.document || ''}`;
 
-/** The annotator sentence i started as: its base. */
-export const baseOf = (s, i) => s.taken?.[i]?.from || s.base || s.annotators[0].name;
-/** The other annotators of sentence i, and the one shown beside its base. */
-export const othersOf = (s, i) => s.annotators.map((a) => a.name).filter((n) => n !== baseOf(s, i));
+/** Sentence i's seed: the annotator whose reading its undecided places have for now. */
+export const seedOf = (s, i) => s.taken?.[i]?.from || s.base || s.annotators[0].name;
+/** The annotators other than sentence i's seed, and the one the pairwise scores and remarks are with. */
+export const othersOf = (s, i) => s.annotators.map((a) => a.name).filter((n) => n !== seedOf(s, i));
 export const otherOf = (s, i) => { const o = othersOf(s, i); return o.includes(s.against) ? s.against : o[0]; };
 export const closedOf = (s, i) => s.closed?.[i] || {};
 /** Two annotators in the order the comparison has them (the one listed first is A). */
@@ -72,6 +74,5 @@ export function ordered(s, x, y) {
 /** The sentences the annotators do not all have the same. */
 export const differing = () => (ui.summary?.sentences || []).map((x, k) => (x.same ? -1 : k)).filter((k) => k >= 0);
 export const chosen = (s) => Object.fromEntries(Object.entries(s.taken).map(([k, v]) => [k, v.from]));
-export const edited = (s) => Object.entries(s.taken).filter(([, v]) => v.edited).map(([k]) => Number(k));
 /** How many differences sentence i still has to decide (null: not counted yet). */
 export const pendingAt = (i) => (ui.pending?.list ? ui.pending.list[i] || 0 : null);

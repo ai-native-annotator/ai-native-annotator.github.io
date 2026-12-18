@@ -281,7 +281,7 @@ def pairing(A, B, k, align=None):
 
 
 def changes(M, B, m, back, effective, label, other_label):
-    """What annotation B of a sentence has differently from the base M, as changes of M:
+    """What annotation B of a sentence has differently from the version M, as changes of M:
     [{key, kind, where, base, other, changes, why}].
 
       kind, where   what differs and at which node or relation (as `differences` names them)
@@ -290,9 +290,9 @@ def changes(M, B, m, back, effective, label, other_label):
                     document-level ones, with M's variables; a new node is named "new-<B's name>"
                     until it is made
       why           why no change does it (then `changes` is empty): a person changes it by hand
-      key           by which a decision about the difference is remembered: its kind, the base's
+      key           by which a decision about the difference is remembered: its kind, the version's
                     variables it is at, and what each of the two has there. A change elsewhere in
-                    the sentence leaves it as it is; a change of what the base has there makes it
+                    the sentence leaves it as it is; a change of what the version has there makes it
                     another difference
 
     m: {M's variable: B's}. back(v): M's name of B's node v (of any sentence), None when M has no
@@ -312,7 +312,7 @@ def changes(M, B, m, back, effective, label, other_label):
     if M.error or B.error:
         return out
 
-    # a node only the base has
+    # a node only the version has
     for a in M.concept:
         if a not in m:
             add("node", (a,), M.text(a), M.text(a), None, [{"op": "delete_node", "var": a}],
@@ -324,7 +324,7 @@ def changes(M, B, m, back, effective, label, other_label):
         if M.concept[a] != B.concept[b]:
             add("concept", (a,), M.text(a), M.concept[a], B.concept[b], [{"op": "rename_node", "var": a, "concept": B.concept[b]}])
         theirs = B.align.get(b)
-        # words only found for the base's node are not a difference from a node given none
+        # words only found for the version's node are not a difference from a node given none
         if (theirs != effective.get(a)) if theirs else (a in M.align):
             add("alignment", (a,), M.text(a), span(M, effective.get(a)), span(B, theirs),
                 [{"op": "set_span", "var": a, "span": list(theirs) if theirs else None}])
@@ -391,7 +391,7 @@ def changes(M, B, m, back, effective, label, other_label):
                     ops.append({"op": "add_relation", "source": ref(s), "role": r, "target": ref(x)})
         under = (inv[hang[0]] if hang[0] in inv else inv[hang[2]],) if hang is not None else ()
         add("node", under, B.text(group[0]), None, ", ".join(B.text(b) for b in group), ops,
-            None if hang is not None else "it is joined to no node the base has: change the sentence by hand")
+            None if hang is not None else "it is joined to no node the version has: change the sentence by hand")
 
     if M.top and B.top and m.get(M.top) != B.top:
         add("top", (), "", M.text(M.top), B.text(B.top), [], "the top of a graph is not changed by a change: change the sentence by hand")
@@ -438,10 +438,20 @@ def changes(M, B, m, back, effective, label, other_label):
     for g, x, r, y, ox, oy in only_b:
         if x is None or y is None:
             add("document", (g, ox, oy), "%s: %s → %s" % (g, other_label(ox), other_label(oy)), None, ":" + r, [],
-                "one of its nodes has no counterpart in the base: add the node first, or change the sentence by hand")
+                "one of its nodes has no counterpart in the version: add the node first, or change the sentence by hand")
         elif relabel.get((g, x, y)) == r:
             add("document", (g, x, y), "%s: %s → %s" % (g, label(x), label(y)), None, ":" + r, doc_op("add", g, x, r, y))
     return out
+
+
+def place_of(it):
+    """The place a difference (an item of `changes`) is at: a node, a pair of nodes, the ends of a
+    document-level relation; a node only some have is a place of its own. Two annotators'
+    differences at one place are two readings of the same thing."""
+    if it["kind"] == "node":
+        return it["key"]
+    return " | ".join([it["kind"].replace("-label", "")] + [str(x) for x in it["at"]]
+                      + ([str(it["base"] or it["other"]).split(" ")[0]] if it["kind"] == "attribute" else []))
 
 
 class Comparison:
@@ -513,7 +523,7 @@ class Comparison:
             j = sentence_of(v)
             return self.sents[other][j].text(v) if j is not None else str(v)
 
-        # the other's text, read beside the base: its paired variables under the base's names
+        # the other's text, read beside the version: its paired variables under the version's names
         names = {}
         for j in sorted({j for j in [i] + [sentence_of(v) for _, x, _, y in B.relations for v in (x, y)] if j is not None}):
             mine = set(moderated(j)[0].concept)
@@ -595,27 +605,30 @@ class Comparison:
           document    document-level relations (temporal, modal, coref), by the same pairing of the
                       nodes over the whole document
 
-        One question is one place: {"id", "kind", "where", "current", "options": [{"who": the
-        annotators who have it, "value", "keys", "changes"}]}; annotators who have the same there
-        are one option. Returns {"questions", "candidates": the current version and each other
+        One question is one place: {"id", "kind", "where", "current", "same": the annotators who
+        have what the version has there, "options": [{"who": the annotators who have it, "value",
+        "keys", "changes"}]}; annotators who have the same there are one option. Returns {"questions", "candidates": the version being made and every
         annotator's own annotation of the sentence (and, for the document stage, the other
         sentences its relations reach), "text": the questions as the model reads them}."""
         i = int(i)
         kinds = dict(self.STAGES)[stage]
         closed = set(closed or ())
         others = [n for n in self.names if n != base]
-        seen = {n: self.against(i, n, moderated) for n in others}
+        seen = {n: self.against(i, n, moderated) for n in self.names}
+        # the annotators who read a place otherwise than the version being made does
+        differ = {}
+        for n in self.names:
+            for it in seen[n]["items"]:
+                differ.setdefault(place_of(it), set()).add(n)
         groups, order = {}, []
         for name in others:
             for it in seen[name]["items"]:
                 if it["kind"] not in kinds or not it["changes"] or it["key"] in closed:
                     continue
-                # one place: a node, a pair of nodes, the ends of a document-level relation; a node
-                # only some have is a place of its own
-                gid = it["key"] if it["kind"] == "node" else " | ".join([it["kind"].replace("-label", "")] + [str(x) for x in it["at"]]
-                                                                         + ([str(it["base"] or it["other"]).split(" ")[0]] if it["kind"] == "attribute" else []))
+                gid = place_of(it)
                 if gid not in groups:
-                    groups[gid] = {"id": gid, "kind": it["kind"], "where": it["where"], "current": it["base"], "options": []}
+                    groups[gid] = {"id": gid, "kind": it["kind"], "where": it["where"], "current": it["base"],
+                                   "same": [n for n in self.names if n not in differ.get(gid, ())], "options": []}
                     order.append(gid)
                 same = next((o for o in groups[gid]["options"] if o["value"] == it["other"] and o["changes"] == it["changes"]), None)
                 if same:
@@ -627,13 +640,13 @@ class Comparison:
         lines = []
         for k, q in enumerate(questions, 1):
             lines.append("%d. [%s] %s" % (k, q["kind"], q["where"] or "the sentence"))
-            lines.append("   - current: %s" % (q["current"] if q["current"] is not None else "(nothing there)"))
+            lines.append("   - %s: %s" % (", ".join(q["same"]) or "current", q["current"] if q["current"] is not None else "(nothing there)"))
             for o in q["options"]:
                 lines.append("   - %s: %s" % (", ".join(o["who"]), o["value"] if o["value"] is not None else "(nothing there)"))
         M = moderated(i)[0]
         block = lambda title, graph, doc: "### %s\n\n```\n%s\n```\n\nDocument level:\n\n```\n%s\n```" % (title, graph or "(none)", doc or "(none)")  # noqa: E731
-        parts = [block("Current version (it started as %s's)" % base, M.graph, M.doc)]
-        parts += [block("%s's annotation" % n, seen[n]["text"]["graph"], seen[n]["text"]["document"]) for n in others]
+        parts = [block("The version being made (every decision so far is in it; a place not decided yet reads as one annotator has it, for now)", M.graph, M.doc)]
+        parts += [block("%s's annotation" % n, seen[n]["text"]["graph"], seen[n]["text"]["document"]) for n in self.names]
         if stage == "document":
             # the other sentences these relations reach, as the current version has them
             reach = sorted({int(m.group(1)) - 1 for q in questions for o in q["options"] for c in o["changes"]
@@ -641,7 +654,7 @@ class Comparison:
             for j in reach:
                 if 0 <= j < self.n:
                     Mj = moderated(j)[0]
-                    parts.append("### Sentence %d (current version): %s\n\n```\n%s\n```" % (j + 1, " ".join(Mj.words), Mj.graph or "(none)"))
+                    parts.append("### Sentence %d (the version being made): %s\n\n```\n%s\n```" % (j + 1, " ".join(Mj.words), Mj.graph or "(none)"))
         return {"questions": questions, "candidates": "\n\n".join(parts), "text": "\n".join(lines) or "(nothing to decide)"}
 
     def mentions(self, k, name, i):

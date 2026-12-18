@@ -24,7 +24,7 @@ import { S, status } from '../../state/session.js';
 import { runPanel, applyPanel } from '../../state/panel.js';
 import { py } from '../../infra/py.js';
 import { t } from '../../i18n/index.js';
-import { ui, session, update, CHANGE, baseOf, closedOf, again } from './state.js';
+import { ui, session, update, CHANGE, seedOf, closedOf, again } from './state.js';
 
 export const STAGES = ['concept', 'nodes', 'attributes', 'relations', 'document'];
 const ADJUDICATE = 'adjudicate';
@@ -36,19 +36,19 @@ const progress = (i, what) => { ui.busy = t('moAutoAt', { n: i + 1, what }); sta
 
 /** One stage of one sentence: asked, decided, applied. Returns how many places were decided. */
 async function stage(i, name) {
-  const base = baseOf(session(), i);
+  const base = seedOf(session(), i);
   const ask = () => py('iaa_questions', { i, stage: name, base, closed: Object.keys(closedOf(session(), i)) });
   const q = await ask();
   if (!q.questions.length) return 0;
   progress(i, t(`moStage.${name}`));
   const r = await runPanel(ADJUDICATE, i, '', { given: { stage: name, candidates: q.candidates, questions: q.text } });
   const decisions = Array.isArray(r?.output?.decisions) ? r.output.decisions : [];
-  // what each place came to: taken from an annotator, kept as it is, nobody right, or not answered
+  // what each place came to: an annotator's reading taken, the reading the version already has kept, nobody right, or not answered
   const entries = q.questions.map((place, k) => {
     const d = decisions.find((x) => Number(x.n) === k + 1);
     const option = d ? place.options.find((o) => o.who.includes(String(d.choice))) : null;
-    const how = !d ? 'unanswered' : option ? 'taken' : d.choice === 'current' ? 'kept' : 'neither';
-    return { place, option, entry: { stage: name, id: place.id, kind: place.kind, where: place.where, current: place.current,
+    const how = !d ? 'unanswered' : option ? 'taken' : d.choice === 'current' || place.same.includes(String(d.choice)) ? 'kept' : 'neither';
+    return { place, option, entry: { stage: name, id: place.id, kind: place.kind, where: place.where, current: place.current, same: place.same,
       options: place.options.map((o) => ({ who: o.who, value: o.value })), choice: d ? String(d.choice) : null, how,
       why: d?.why || '', should: d?.should_be || '', model: r.model || '', round: session().rounds?.[i] || 1, at: Date.now() } };
   });

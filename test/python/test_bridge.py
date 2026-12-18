@@ -637,10 +637,18 @@ class Comparison(unittest.TestCase):
         self.assertTrue({("del", ":same-entity"), ("chg", ":subset-of")} <= marks)
         self.assertIn("(s2t / event)", ov["text"]["ben"]["graph"])
         self.assertIn("(s2t / thing)", ov["text"]["ann"]["graph"])
+        # each reading says whose it is: the version's is ann's, the other is ben's; nothing is decided yet
+        self.assertEqual({(it["kind"], tuple(it["same"])) for it in ov["items"]}, {("concept", ("ann",)), ("document-label", ("ann",))})
+        opened = lambda o: {x["t"] for part in ("lines", "doc_lines") for ln in o[part] for x in ln if x.get("o")}  # noqa: E731
+        self.assertEqual(opened(ov), {"thing", "event", ":same-entity", ":subset-of"})
         # ben's concept taken: now ann is the one who differs there, and ben's label is still not taken
         concept = next(it for it in ov["items"] if it["kind"] == "concept")
         call("apply_changes", i=1, name="global_change", changes=concept["changes"])
-        ov = call("iaa_overview", i=1)
+        ov = call("iaa_overview", i=1, closed=[], seed="ann")
+        # the place decided is not marked as open any more; the label is
+        self.assertEqual(opened(ov), {":same-entity", ":subset-of"})
+        label = next(it for it in ov["items"] if it["kind"] == "document-label")
+        self.assertEqual(opened(call("iaa_overview", i=1, closed=[label["key"]], seed="ann")), set())
         self.assertEqual(sorted((it["kind"], it["base"], it["other"], it["who"]) for it in ov["items"]),
                          [("concept", "event", "thing", ["ann"]), ("document-label", ":same-entity", ":subset-of", ["ben"])])
         self.assertEqual({(x["m"], x["t"]) for ln in ov["lines"] for x in ln if x.get("m")}, {("del", "event"), ("chg", "thing")})
@@ -683,14 +691,19 @@ class Comparison(unittest.TestCase):
         self.assertEqual(kinds["attributes"], ["alignment", "attribute"])
         self.assertEqual(kinds["relations"], ["relation", "role"])
         self.assertEqual(kinds["document"], ["document", "document-label"])
-        # a place says what the current version has and what each other annotator has, with the change that takes it
+        # a place lists the readings with whose they are: what the version has (ann's, nothing being decided yet), and each
+        # other reading with the change that takes it
         q = next(q for q in asked["concept"]["questions"] if q["current"] == "die-01")
         self.assertEqual([(o["who"], o["value"], o["changes"]) for o in q["options"]],
                          [(["ben"], "dead-01", [{"op": "rename_node", "var": "s1d", "concept": "dead-01"}])])
-        self.assertIn("- current: die-01\n   - ben: dead-01", asked["concept"]["text"])
-        # the model reads the current version and the other annotator's own annotation
-        self.assertIn("### Current version (it started as ann's)", asked["concept"]["candidates"])
+        self.assertEqual(q["same"], ["ann"])
+        self.assertIn("- ann: die-01\n   - ben: dead-01", asked["concept"]["text"])
+        self.assertNotIn("current", asked["concept"]["text"])
+        # the model reads the version being made and every annotator's own annotation: none is the base
+        self.assertIn("### The version being made", asked["concept"]["candidates"])
+        self.assertIn("### ann's annotation", asked["concept"]["candidates"])
         self.assertIn("### ben's annotation", asked["concept"]["candidates"])
+        self.assertNotIn("started as", asked["concept"]["candidates"])
         # a place somebody decided is not asked again
         keys = [k for o in q["options"] for k in o["keys"]]
         left = call("iaa_questions", i=0, stage="concept", base="ann", closed=keys)["questions"]
@@ -713,7 +726,7 @@ class Comparison(unittest.TestCase):
         call("iaa_open", annotations=[{"name": "ann", "text": GOLD}, {"name": "ben", "text": other}])
         asked = call("iaa_questions", i=1, stage="document", base="ann")
         self.assertEqual([q["kind"] for q in asked["questions"]], ["document-label"])
-        self.assertIn("### Sentence 1 (current version)", asked["candidates"])
+        self.assertIn("### Sentence 1 (the version being made)", asked["candidates"])
 
     def test_the_adjudication_skills_are_given_the_stage_the_candidates_and_the_places(self):
         moderating("mod_prompt")
@@ -722,7 +735,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual((r["need"], sorted(r["schema"]["properties"])), ("llm", ["decisions", "summary"]))
         self.assertLessEqual({"search_guidelines", "propbank_lookup"}, {t["name"] for t in r["tools"]})
         self.assertIn("### The places to decide (stage: concept)", r["input"])
-        self.assertIn("- current: die-01", r["input"])
+        self.assertIn("- ann: die-01", r["input"])
         r = call("panel_start", name="adjudicate_review", i=0, given={"adjudicated": call("graph", i=0)["text"], "earlier": "(this is the first round)"})
         self.assertEqual(sorted(r["schema"]["properties"]), ["points", "summary"])
         self.assertIn("# sentence level graph:", r["input"])

@@ -52,5 +52,5 @@ export function changeList(changes, { picked = null, disabled = false, onPick = 
  */
 export function markedLines(lines, { cls = (m) => `mk-${m}`, line = '' } = {}) {
   return lines.map((ln) => h('span', { class: `marked-line${line ? ` ${line}` : ''}${ln.some((x) => x.m) ? ' differs' : ''}` },
-    ln.map((x) => (x.m ? h('span', { class: cls(x.m), text: x.t }) : x.t))));
+    ln.map((x) => (x.m ? h('span', { class: cls(x.m, x), text: x.t }) : x.t))));
 }

@@ -130,15 +130,15 @@ module.exports = function mocks() {
 
   /**
    * user_panel adjudicate (moderate mode): every numbered place of the stage is decided. Concepts
-   * and attributes are taken from the first other annotator; document-level places keep the
-   * current version; a place about a node says neither is right.
+   * and attributes are decided as the second reading listed has them; document-level places as
+   * the first reading listed (the one the version has); a place about a node says neither is right.
    */
   function adjudicated(input) {
     const stage = /stage: (\w+)\)/.exec(input)?.[1] || '';
-    const places = [...(input.split('### The places to decide')[1] || '').matchAll(/\n(\d+)\. \[([\w-]+)\][^\n]*\n\s+- current: [^\n]*\n\s+- ([^:\n]+):/g)];
+    const places = [...(input.split('### The places to decide')[1] || '').matchAll(/\n(\d+)\. \[([\w-]+)\][^\n]*\n\s+- ([^:\n]+): [^\n]*\n\s+- ([^:\n]+):/g)];
     calls.adjudicated = [...(calls.adjudicated || []), { stage, n: places.length, input }];
     return { decisions: places.map((m) => ({ n: Number(m[1]), why: `测试：${stage}`,
-      ...(stage === 'document' ? { choice: 'current' } : stage === 'nodes' ? { choice: 'neither', should_be: '另一个节点' } : { choice: m[3].split(',')[0].trim() }) })),
+      ...(stage === 'document' ? { choice: m[3].split(',')[0].trim() } : stage === 'nodes' ? { choice: 'neither', should_be: '另一个节点' } : { choice: m[4].split(',')[0].trim() }) })),
       summary: `${stage}: ${places.length}` };
   }
 

@@ -3,7 +3,7 @@
  * github.js), made into one version, which is merged into the base branch.
  *
  *   setup   the repository; its annotations, by the file they annotate; start on one file (setup.js)
- *   left    the base (the annotator the merged version starts as), and the sentences: the same
+ *   left    the sentences: the same
  *           in every annotation, done, or with differences still to decide
  *   middle  how much the annotators agree (AnCast++, run in the page's Python: bridge/iaa.py);
  *           for the sentence on screen its base with what another annotator has differently
@@ -19,8 +19,8 @@
 import { h, clear, loading, extLink } from '../../infra/dom.js';
 import { S, SENTENCE_WAVE, onRender, selectItem, useSentenceWave } from '../../state/session.js';
 import { t, getLang } from '../../i18n/index.js';
-import { ui, session, keep, pct, total, baseOf, otherOf, ordered, differing, pendingAt, again } from './state.js';
-import { reopenComparison, setBase, countPending } from './work.js';
+import { ui, session, keep, pct, total, seedOf, otherOf, ordered, differing, pendingAt, again } from './state.js';
+import { reopenComparison, countPending } from './work.js';
 import { setup } from './setup.js';
 import { drawMain } from './sentence.js';
 import { mergeDialog, unsettled } from './merge.js';
@@ -32,22 +32,18 @@ function drawList(el) {
   const open = differing();
   const left = unsettled();
   const done = left === null ? null : total() - left.length;
-  const names = s.annotators.map((a) => a.name);
-  const base = h('select', { class: 'md-base-all', title: t('moBaseTitle'), disabled: Boolean(ui.busy) || S.running > 0,
-    onchange: (e) => setBase(e.target.value) }, names.map((n) => h('option', { value: n, text: n, selected: n === (s.base || names[0]) })));
   clear(el,
     h('div', { class: 'fx-progress' }, h('span', { text: done === null ? t('moCounting') : t('moProgress', { done, n: total() }) }),
       h('button', { class: 'btn sm primary md-merge', disabled: left === null || left.length > 0,
         title: left?.length ? t('moMergeLeft', { n: left.length, list: left.slice(0, 12).map((i) => i + 1).join(', ') }) : '',
         text: t('moMerge', { base: s.src.base }), onclick: mergeDialog })),
-    h('label', { class: 'md-base-pick' }, h('span', { text: t('moBase') }), base),
     left?.length ? h('button', { class: 'btn sm md-auto-all', disabled: Boolean(ui.busy) || S.running > 0, title: t('moAutoTitle'),
       text: t('moAutoAll', { n: left.length }), onclick: () => adjudicate(left) }) : null,
     ui.busy ? h('div', { class: 'loading md-busy' }, h('span', { class: 'spinner sm' }), ui.busy) : null,
     s.merged ? h('div', { class: 'md-merged' }, extLink(s.merged.url, t('moMerged', { n: s.merged.number }))) : null,
     h('ol', { class: 'fx-sentences' }, ui.summary.sentences.map((x, i) => {
       const n = x.same ? 0 : pendingAt(i);
-      const [a, b] = ordered(s, baseOf(s, i), otherOf(s, i) || baseOf(s, i));
+      const [a, b] = ordered(s, seedOf(s, i), otherOf(s, i) || seedOf(s, i));
       const f = ui.summary.pairs.find((p) => p.a === a && p.b === b)?.sentences[i]?.f;
       return h('li', { 'aria-selected': String(i === S.item), class: x.same ? 'seen' : n === 0 ? 'made' : 'new', onclick: () => selectItem(i) },
         h('span', { class: 'fx-dot', text: x.same ? '✓' : n === 0 ? '●' : '○' }),
@@ -55,7 +51,7 @@ function drawList(el) {
         x.same ? null : h('span', { class: 'md-f', title: t('moSentF'), text: pct(f) }),
         (s.points?.[i] || []).some((p) => !p.dismissed) ? h('span', { class: 'md-flag', title: t('moReviewFlag'), text: '⚑' }) : null,
         x.same ? null : n ? h('span', { class: 'md-left-n', title: t('moLeft', { n }), text: String(n) })
-          : h('span', { class: 'md-by', text: s.taken[i]?.edited ? `${baseOf(s, i)}✎` : baseOf(s, i) }));
+          : s.taken[i]?.edited ? h('span', { class: 'md-by', title: t('moChanged'), text: '✎' }) : null);
     })),
     open.length ? null : h('div', { class: 'note md-leave', text: t('moNothingDiffers') }),
     h('div', { class: 'md-leave' }, h('button', { class: 'btn sm ghost', text: t('moLeave'), onclick: () => { ui.other = true; again(); } })));

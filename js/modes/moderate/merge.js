@@ -19,19 +19,24 @@ function mergeBody(s) {
     '### Agreement (AnCast++ F)', '', '| Pair | Sentence | Modal | Temporal | Coreference | Comprehensive | Identical sentences |', '|---|---|---|---|---|---|---|',
     ...ui.summary.pairs.map((p) => `| ${p.a} · ${p.b} | ${SCORES.map((k) => pct(p[k])).join(' | ')} | ${p.same}/${ui.summary.count} |`), '',
     '### Decisions', ''];
-  const by = {};
+  const differed = [];
+  const changed = [];
   let agreed = 0;
   for (let i = 0; i < ui.summary.count; i++) {
     const tk = s.taken[i];
     if (tk?.agreed) agreed++;
-    else (by[!tk ? 'no annotation' : tk.edited ? `${tk.from}, changed by the adjudicator` : tk.from] ||= []).push(i + 1);
+    else {
+      differed.push(i + 1);
+      if (tk?.edited) changed.push(i + 1);
+    }
   }
   lines.push(`- identical in all annotations: ${agreed} sentences`);
-  for (const [who, list] of Object.entries(by)) lines.push(`- base ${who}: sentence ${list.join(', ')}`);
+  if (differed.length) lines.push(`- sentences that differ, decided place by place (no annotation was taken as a whole): ${differed.join(', ')}`);
+  if (changed.length) lines.push(`- of these, the adjudicator took another reading, or changed the sentence: ${changed.join(', ')}`);
   const how = Object.values(s.closed || {}).flatMap((m) => Object.values(m));
   const refused = how.filter((x) => x === 'refused').length;
   const own = how.filter((x) => x === 'own').length;
-  if (refused) lines.push(`- differences left as the base has them: ${refused}`);
+  if (refused) lines.push(`- places decided for the reading the version already had: ${refused}`);
   if (own) lines.push(`- differences decided in the adjudicator's own words: ${own}`);
   const log = Object.values(s.log || {}).flat();
   const count = (how) => log.filter((e) => e.how === how).length;

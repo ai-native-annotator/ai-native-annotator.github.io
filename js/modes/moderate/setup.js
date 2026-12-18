@@ -30,7 +30,7 @@ async function find(fields) {
   again();
 }
 
-/** The picked annotations of a file fetched and compared; the merged version starts as the first one's (the base). */
+/** The picked annotations of a file fetched and compared; a new version is started from them (work.js). */
 async function start(group) {
   const src = { ...ui.repo, base: ui.base, path: group.path };       // merged into the default branch
   const picked = group.sources.filter((p) => p.picked);

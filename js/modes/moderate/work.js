@@ -1,15 +1,17 @@
 /**
- * Moderate mode: the merged version being made. It is a document of this page like any other (its
- * sentences are put in through wave 0, as generated ones are), and starts as one annotator's: the
- * base. Here: the comparison, a sentence put in from an annotator, the base changed, and how many
- * differences are still to decide.
+ * Moderate mode: the new version being made. It is a document of this page like any other (its
+ * sentences are put in through wave 0, as generated ones are). No annotation is its base: what the
+ * annotators all have is in it, and every place they differ in is decided one by one. A graph
+ * cannot have holes, so until a place is decided it reads as the first annotator has it (the
+ * sentence's seed, seedOf), and the page shows it as undecided. Here: the comparison, the
+ * sentences put in, and how many places are still to decide.
  */
 
 import { toast } from '../../infra/dom.js';
-import { S, SENTENCE_WAVE, render, sentenceGraph, afterChange, status } from '../../state/session.js';
+import { S, SENTENCE_WAVE, sentenceGraph, afterChange, status } from '../../state/session.js';
 import { py, loadPackages } from '../../infra/py.js';
 import { t } from '../../i18n/index.js';
-import { ui, session, keep, update, hash, resultText, baseOf, closedOf, differing, chosen, edited, again } from './state.js';
+import { ui, session, keep, update, hash, resultText, seedOf, closedOf, differing, chosen, again } from './state.js';
 
 /** The annotations compared by AnCast++ in the page's Python (bridge/iaa.py), which needs numpy. */
 export async function compare(annotators) {
@@ -25,8 +27,8 @@ export async function stamp(list) {
 }
 
 /**
- * Every sentence nobody put in yet is put in from the base (from the first annotator who has a
- * graph for it, when the base has none): the merged version starts as the base's annotation.
+ * Every sentence not put in yet is put in as the first annotator has it (the first who has a
+ * graph for it): the seed its undecided places read as.
  * Returns the sentences put in.
  */
 export async function takeAll(summary) {
@@ -53,59 +55,32 @@ export async function reopenComparison(s) {
   if (Object.keys(s.taken).length && items.every((x) => x.status === 'new')) update((x) => { x.taken = {}; x.closed = {}; });
   update((x) => { x.base = x.base || x.annotators[0].name; x.closed = x.closed || {}; });
   ui.summary = summary;
-  await takeAll(summary);         // (a moderation begun before sentences started from a base had left some out)
+  await takeAll(summary);
 }
 
-/** Sentence i put in again from an annotator; what was decided in it is forgotten. */
-async function put(i, name) {
-  const s = session();
-  const r = await py('iaa_take', { i, name, chosen: chosen(s), keep: edited(s).filter((k) => k !== i) });
-  if (r.errors.length) throw new Error(r.errors.map((e) => `#${e.index} ${e.error}`).join('; '));
-  update((x) => { x.taken[i] = { from: name, agreed: ui.summary.sentences[i].same }; if (x.closed) delete x.closed[i]; if (x.known) delete x.known[i]; for (const k of ['log', 'notes', 'points', 'reviews']) if (x[k]) delete x[k][i]; });
-  return r;
-}
-
-/** Whether something was decided in sentence i: a change taken or made by hand, or a difference closed. */
-export const touched = (s, i) => Boolean(s.taken[i]?.edited) || Object.keys(closedOf(s, i)).length > 0;
-
-/** Another annotator becomes sentence i's base. What was decided in the sentence goes: the moderator is asked first. */
-export async function take(i, name) {
-  const s = session();
-  if (touched(s, i) && !window.confirm(t('moSwitchLoses', { n: i + 1 }))) return;
-  ui.busy = name;
-  render();
-  try {
-    const r = await put(i, name);
-    await afterChange();
-    await stamp([i, ...r.again]);
-    if (r.dropped.length) toast(t('moDropped', { n: r.dropped.length, list: r.dropped.slice(0, 3).join(' ') }), 9000);
-  } catch (e) {
-    toast(e.message, 9000);
-  }
-  ui.busy = '';
-  again();
-}
+/** Whether something was decided in sentence i: a reading taken or a change made by hand, or a place closed. */
+const touched = (s, i) => Boolean(s.taken[i]?.edited) || Object.keys(closedOf(s, i)).length > 0;
 
 /**
- * Another annotator becomes the base of the document: every sentence that differs and in which
- * nothing was decided yet is put in again from them; a sentence the moderator worked on keeps its
- * base (it can be changed there).
+ * Sentence i started over: put in again as it was at the start, and everything decided in it (by
+ * a person or a model) forgotten. The moderator is asked first when there is something to lose.
  */
-export async function setBase(name) {
+export async function restart(i) {
   const s = session();
-  update((x) => { x.base = name; });
-  const list = differing().filter((i) => baseOf(s, i) !== name && !touched(s, i) && ui.summary.sentences[i].has[name]);
-  const kept = differing().filter((i) => baseOf(s, i) !== name && touched(s, i));
-  const others = new Set();
+  if (touched(s, i) && !window.confirm(t('moRestartLoses', { n: i + 1 }))) return;
+  ui.busy = t('moRestarting');
+  again();
   try {
-    for (const [k, i] of list.entries()) {
-      ui.busy = t('moTaking', { k: k + 1, n: list.length });
-      render();
-      (await put(i, name)).again.forEach((x) => others.add(x));
-    }
+    const name = seedOf(s, i);
+    const changed = Object.entries(s.taken).filter(([k, v]) => v.edited && Number(k) !== i).map(([k]) => Number(k));
+    const r = await py('iaa_take', { i, name, chosen: chosen(s), keep: changed });
+    if (r.errors.length) throw new Error(r.errors.map((e) => `#${e.index} ${e.error}`).join('; '));
+    update((x) => {
+      x.taken[i] = { from: name, agreed: ui.summary.sentences[i].same };
+      for (const k of ['closed', 'known', 'log', 'notes', 'points', 'reviews', 'rounds']) if (x[k]) delete x[k][i];
+    });
     await afterChange();
-    await stamp([...new Set([...list, ...others])]);
-    if (kept.length) toast(t('moBaseKept', { n: kept.length, list: kept.slice(0, 8).map((i) => i + 1).join(', ') }), 9000);
+    await stamp([i, ...r.again]);
   } catch (e) {
     toast(e.message, 9000);
   }
@@ -118,11 +93,11 @@ export async function countPending() {
   const s = session();
   if (!s || !ui.summary || ui.busy || S.running > 0) return;
   const list = differing().filter((i) => s.taken[i]);
-  const key = JSON.stringify([S.doc, S.graphStamp, s.closed || {}, list.map((i) => baseOf(s, i))]);
+  const key = JSON.stringify([S.doc, S.graphStamp, s.closed || {}, list.map((i) => seedOf(s, i))]);
   if (ui.pending?.key === key) return;
   ui.pending = { key, list: ui.pending?.list || null };
   const counted = await py('iaa_pending', {
-    bases: Object.fromEntries(list.map((i) => [i, baseOf(s, i)])),
+    bases: Object.fromEntries(list.map((i) => [i, seedOf(s, i)])),
     closed: Object.fromEntries(Object.entries(s.closed || {}).map(([i, m]) => [i, Object.keys(m)])),
   }).catch(() => null);
   if (!counted || ui.pending.key !== key) return;

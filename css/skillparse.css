@@ -555,15 +555,18 @@ body[data-mode="moderate"] .focus[data-view="moderate-setup"], body[data-mode="m
 .md-summary { font-size: 13px; }
 .md-result { border-top: 1px solid var(--line-soft); padding-top: 6px; display: grid; gap: 6px; }
 /* moderate: a base, and what the other has differently as changes of it */
-.md-base-pick { display: flex; gap: 6px; align-items: center; padding: 6px 10px; font-size: 12px; color: var(--muted); }
-.md-base-pick select { flex: 1; min-width: 0; }
-.md-col.md-base { border-color: var(--accent); }
-.md-base-badge { background: var(--accent); color: var(--accent-ink); }
+.md-col.md-new-version { border-color: var(--accent); }
 .md-legend { font-size: 11.5px; }
 /* the adjudicated version in three colours: shared (plain), chosen here, an annotator's that was not taken */
-.md-cols { grid-template-columns: 3fr 2fr; }
+/* the new version, and beside it one column for every annotator's own annotation */
+.md-cols { grid-template-columns: minmax(0, 1.35fr) repeat(var(--annotators, 2), minmax(0, 1fr)); }
+.md-col .md-text { overflow-x: auto; }
 .md-main .md-main-title { font-size: 13px; }
 .ad-sug { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
+.ad-open { color: var(--warn-ink, #8a5a00); font-weight: 600; background: color-mix(in srgb, var(--warn, #e0a030) 18%, transparent); border-radius: 2px; }
+.ad-open.ad-alt { font-weight: 400; text-decoration: underline dotted; text-underline-offset: 3px; }
+.md-reading { display: inline-flex; gap: 5px; align-items: baseline; }
+.md-reading.md-old, .md-reading.md-new { color: inherit; }
 .ad-not { color: var(--faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 55%, transparent); }
 .md-text.only-diff .md-line:not(.differs) { opacity: .3; }
 .md-line.lit { background: var(--hi-soft); }

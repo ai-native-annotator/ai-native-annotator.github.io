@@ -17,6 +17,7 @@ The page calls `call(method, json_args)` and gets JSON back. METHODS is every me
 a Session method by that name, else the open document's engine's.
 """
 import json
+import re
 import os
 import sys
 import traceback
@@ -127,27 +128,33 @@ class Session:
             return seen[j]
         return moderated
 
-    def iaa_overview(self, i):
-        """Sentence i of the open document read as the adjudicated version, with how every
-        annotator stands to it:
+    def iaa_overview(self, i, closed=None, seed=None):
+        """Sentence i of the open document read as the version being made, with how every
+        annotator stands to it. closed: the keys of the differences already decided; seed: the
+        annotator whose reading the version has where nothing was decided yet (a difference only
+        the seed has is a place decided otherwise).
 
           names        the annotators
           items        every difference an annotator has from it, each once: bridge/iaa.py `changes` items with
-                       `who` (the annotators that have this other value there)
+                       `who` (the annotators that have this other value there) and `same` (the
+                       annotators that have what the version has there)
           text         {annotator: their own annotation of the sentence, {graph, document}}
           lines, doc_lines   the sentence's graph and document-level annotation as marked lines
                        (preview_changes), with all those differences tried on it at once: a part
-                       marked "del" is in the adjudicated version and not in every annotator's, a
-                       part marked "add" or "chg" is what an annotator has and it has not; the
-                       rest all of them share. None when nothing differs
+                       marked "del" is in the version and not in every annotator's, a part marked
+                       "add" or "chg" is what an annotator has and it has not; the rest all of
+                       them share. A marked part of a place not decided yet has "o": True. None
+                       when nothing differs
         """
+        import iaa
         cmp_, moderated = self._iaa(), self._moderated()
         i = int(i)
+        closed = set(closed or ())
         try:
             per = {name: cmp_.against(i, name, moderated) for name in cmp_.names}
         except ValueError as e:
             raise StepError(str(e))
-        items, by_key, ops, seen, taken = [], {}, [], set(), {}
+        items, by_key, ops, seen, taken, differ = [], {}, {}, set(), {}, {}
         for k, name in enumerate(cmp_.names):
             # a node only this annotator has is named "new-<their variable>" in their changes; when
             # another annotator's new node has the name and is not the same node, this one's is renamed
@@ -156,6 +163,7 @@ class Session:
             for v, sig in mine.items():
                 taken.setdefault(v, sig)
             for it in per[name]["items"]:
+                differ.setdefault(iaa.place_of(it), set()).add(name)
                 if it["key"] in by_key:
                     by_key[it["key"]]["who"].append(name)
                 else:
@@ -167,13 +175,34 @@ class Session:
                         text = text.replace('"%s"' % v, '"%s"' % v.replace("new-", "new%d-" % k, 1))
                     if text not in seen:
                         seen.add(text)
-                        ops.append(json.loads(text))
-        pv = None
-        if ops:
+                        ops.setdefault(it["key"], []).append(json.loads(text))
+        for it in items:
+            it["same"] = [n for n in cmp_.names if n not in differ[iaa.place_of(it)]]
+
+        def preview(keys):
+            todo = [c for key in keys for c in ops.get(key, [])]
+            if not todo:
+                return None
             try:
-                pv = self.engine.preview_changes(i, ops, "global_change")
+                return self.engine.preview_changes(i, todo, "global_change")
             except Exception:           # the differences cannot be drawn together: the list still says them
-                pv = None
+                return None
+
+        pv = preview([it["key"] for it in items])
+        if pv:
+            # which marked lines are of places already decided: the ones the decided differences mark by themselves
+            decided = [it["key"] for it in items if it["key"] in closed or it["who"] == [seed]]
+            flat = lambda ln: re.sub(r"^:(temporal|modal|coref) \(", "", "".join(x["t"] for x in ln).strip()).rstrip(")")  # noqa: E731
+            marked = lambda p: [ln for part in ("lines", "doc_lines") for ln in (p.get(part) or []) if any(x.get("m") for x in ln)]  # noqa: E731
+            settled = None
+            if len(decided) < len(items):
+                dv = preview(decided)
+                settled = {flat(ln) for ln in marked(dv)} if dv else set()
+            for ln in marked(pv):
+                if settled is not None and flat(ln) not in settled:
+                    for x in ln:
+                        if x.get("m"):
+                            x["o"] = True
         return {"names": list(cmp_.names), "items": items, "text": {name: per[name]["text"] for name in cmp_.names},
                 "lines": pv and pv.get("lines"), "doc_lines": pv and pv.get("doc_lines")}
 
