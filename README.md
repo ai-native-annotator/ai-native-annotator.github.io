@@ -142,7 +142,6 @@ data/skillparse/   what the Python runs — see its README
   engine/            the registry parser and the UMR input and output handlers
   MANIFEST.json      which file holds each path of the Python file system (scripts/build_manifest.py)
   resources/         gold annotations, UMR guidelines, PropBank: fetched when a tool first needs them
-  docs/              sample documents
 docs/SKILLPARSE.md   how the page calls everything (中文)
 docs/verification/   Playwright checks
 scripts/  test/      manifest, module-list and resource builders, export comparison, deploy check,

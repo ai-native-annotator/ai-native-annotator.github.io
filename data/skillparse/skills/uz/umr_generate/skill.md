@@ -28,6 +28,12 @@ One penman graph, rooted at the sentence's main event (or its discourse relation
 - **Variables** start with `s` and the sentence number, then a letter and a counter, all
   different: `s3x`, `s3p`, `s3x2`. A node mentioned twice (a reentrancy) is written once and
   then named by its variable.
+- **Lemmas are Uzbek, never English.** A lexical concept is the Uzbek word's own stem, spelled as
+  in the sentence (Latin script with `o'`, `g'`): `kitob`, `bor`, `katta`. Do not translate it and
+  do not use an English lemma or an English PropBank frame: `kitob`, not `book`; `bor`, not `go`
+  or `go-02`; `ko'r`, not `see-01`. English appears only in what UMR itself fixes: the abstract
+  concepts and rolesets (`have-mod-91`, `person`, `name`, `date-entity`, `and`), the named-entity
+  types, the role names and the attribute values.
 - **Concepts** are stems without case, possessive, plural or tense suffixes (`maktabni` →
   `maktab`); a light verb compound (noun + `qil-` / `et-` / `ber-` / `ol-` / `bo'l-`: `sovg'a qildi`, `qaror qabul qildi`)
   is ONE node whose concept is the compound's lemma, its words in order with the light verb as its

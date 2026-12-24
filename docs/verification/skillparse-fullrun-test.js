@@ -72,7 +72,7 @@ const statusIs = (page, re, timeout = 180000) =>
   await page.waitForTimeout(300);
   check('"annotate again", chosen before the file, is kept when the file is picked',
     await page.$eval('#modal input[name=import-format]:checked', (e) => e.value) === 'umr');
-  await page.click('#modal button:text-is("导入")');
+  await page.click('#modal .import-go');
   await page.waitForFunction(() => document.getElementById('doc').value === 'hawksbill'
     && /就绪/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
   const items = await page.$$eval('#context .items li .lbl', (e) => e.map((x) => x.textContent));
@@ -161,7 +161,7 @@ const statusIs = (page, re, timeout = 180000) =>
     await page.fill('#modal textarea', text);
     await page.check(`#modal input[value="${fmt}"]`);
     await page.fill('#modal input[type=text]', `t-${fmt}`);
-    await page.click('#modal button:text-is("导入")');
+    await page.click('#modal .import-go');
     await page.waitForFunction((id) => document.getElementById('doc').value === id
       && /就绪/.test(document.getElementById('status').textContent), `t-${fmt}`, { timeout: 60000 });
     const got = await page.$$eval('#context .items li', (e) => e.length);
@@ -173,7 +173,7 @@ const statusIs = (page, re, timeout = 180000) =>
   await page.setInputFiles('#modal input[type=file]', umrPath);
   await page.waitForFunction(() => document.querySelector('#modal input[value="umr-load"]')?.checked);
   await page.fill('#modal input[type=text]', 'hawksbill-gold');
-  await page.click('#modal button:text-is("导入")');
+  await page.click('#modal .import-go');
   await statusIs(page, /载入了已有标注/);
   await page.click('.wave-tab:has-text("sentence")');
   await page.waitForTimeout(300);
@@ -209,7 +209,7 @@ const statusIs = (page, re, timeout = 180000) =>
   await page.click('#btn-import');
   await page.setInputFiles('#modal input[type=file]', charPath);
   await page.waitForFunction(() => document.querySelector('#modal input[value="umr-load"]')?.checked);
-  await page.click('#modal button:text-is("导入")');
+  await page.click('#modal .import-go');
   await page.waitForFunction(() => document.getElementById('doc').value === 'hawksbill-char'
     && /载入了已有标注/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
   check('a file aligned by characters is loaded as it is', /按字对齐，照原样载入/.test(await page.textContent('#status')), await page.textContent('#status'));
@@ -219,7 +219,7 @@ const statusIs = (page, re, timeout = 180000) =>
   await page.fill('#modal textarea', '玳瑁是海龟。\n它们吃海绵。');
   await page.fill('#modal input[type=text]', 'w0');
   await page.check('#modal input[value="txt-lines"]');
-  await page.click('#modal button:text-is("导入")');
+  await page.click('#modal .import-go');
   await page.waitForFunction(() => document.getElementById('doc').value === 'w0'
     && /就绪/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
   await page.click('.wave-tab:has-text("generate")');
@@ -328,7 +328,7 @@ const statusIs = (page, re, timeout = 180000) =>
   await page.fill('#modal textarea', '第一句。\n第二句。\n第三句。');
   await page.fill('#modal input[type=text]', 'w1');
   await page.check('#modal input[value="txt-lines"]');
-  await page.click('#modal button:text-is("导入")');
+  await page.click('#modal .import-go');
   await page.waitForFunction(() => document.getElementById('doc').value === 'w1'
     && /就绪/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
   await page.click('.wave-tab:has-text("generate")');

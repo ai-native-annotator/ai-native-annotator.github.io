@@ -43,7 +43,7 @@ SKILLSETS = {
 # step, and the kept one is thrown away before it runs. A method belongs here only if it changes
 # nothing a graph is made from: when in doubt, leave it out (it is then merely slower).
 READS = frozenset((
-    "boot", "docs", "read_file", "iaa_open", "iaa_overview", "iaa_keys", "iaa_pending", "iaa_questions",
+    "boot", "docs", "guess_lang", "read_file", "iaa_open", "iaa_overview", "iaa_keys", "iaa_pending", "iaa_questions",
     "describe", "items", "episode", "node", "next_step",
     "graph", "render", "export", "training", "snapshot",
     "sentence_flags", "flag_counts", "sentence_tools", "tool_result", "tool_specs", "doc_nodes", "preview_changes",
@@ -51,7 +51,7 @@ READS = frozenset((
 # Every method the page may call (js: py(method, args)); test/python-contract.test.mjs holds the
 # page to this list, and this list to what the page uses.
 METHODS = READS | frozenset((
-    "import_doc", "open", "iaa_take", "write_file",
+    "import_doc", "delete_doc", "open", "iaa_take", "write_file",
     "start", "step", "answer", "tool", "call_tool", "complete", "fail", "confirm", "reset", "set_output", "set_window", "restore",
     "panel_start", "panel_tool", "panel_complete", "distribute_generated", "apply_changes",
     "add_doc_relation", "change_doc_relation",
@@ -64,6 +64,7 @@ class Session:
 
     def __init__(self):
         self.engine = None
+        self.open_doc = None
 
     def boot(self):
         return {"python": sys.version.split()[0],
@@ -72,8 +73,18 @@ class Session:
     def docs(self):
         return documents.list_docs()
 
+    def guess_lang(self, text):
+        return documents.guess_lang(text)
+
     def import_doc(self, name, text, fmt="txt-lines", lang=None):
         return documents.import_doc(name, text, fmt, lang)
+
+    def delete_doc(self, name):
+        """A document removed from the page's Python; the open one is closed first."""
+        if self.engine is not None and self.open_doc == name:
+            self.engine = None
+            self.open_doc = None
+        return {"deleted": documents.delete_doc(name), "docs": documents.list_docs()}
 
     def open(self, skillset, doc):
         """Open a document with a procedure. A document imported as "umr-load" comes with the
@@ -81,6 +92,7 @@ class Session:
         s = SKILLSETS[skillset]
         txt, lang = documents.text_for_engine(doc)
         self.engine = RegistryEngine(skillset, s["path"], txt, lang)
+        self.open_doc = doc
         annotation = documents.annotation_path(doc)
         desc = self.engine.describe()
         if os.path.exists(annotation):

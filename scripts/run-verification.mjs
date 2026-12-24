@@ -56,8 +56,10 @@ if (!noServer) {
     throw new Error('Set --no-server when BASE points at a non-local host.');
   }
   const port = parsedBase.port || (parsedBase.protocol === 'https:' ? '443' : '80');
+  // the site ships no documents: the tests start with the samples kept beside them (serve.py)
   server = spawn('python3', ['serve.py', port], {
     cwd: root,
+    env: { ...process.env, SP_SAMPLES: join(verificationDirectory, 'samples') },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   server.once('error', (error) => {

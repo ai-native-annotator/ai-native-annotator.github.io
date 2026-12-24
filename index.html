@@ -83,6 +83,7 @@
   <label class="ctl"><span data-i18n="document">Document</span>
     <select id="doc"></select>
   </label>
+  <button id="btn-delete-doc" class="btn ghost sm icon" data-i18n-title="deleteDoc" title="Delete this document" disabled>🗑</button>
   <label class="ctl" data-i18n-title="modelPickTitle"><span data-i18n="modelPick">Model</span>
     <select id="model-pick"></select>
   </label>
@@ -159,6 +160,8 @@
   </section>
   <!-- expert and apprentice modes draw here (js/modes/); the four panes are the manual mode -->
   <section id="focus" class="focus" aria-live="polite"></section>
+  <!-- no document yet (the site ships none): how to add one (components/dialogs.js drawEmpty) -->
+  <section id="empty-state" class="empty-state" hidden></section>
 </main>
 
 <div id="modal" class="modal" hidden>

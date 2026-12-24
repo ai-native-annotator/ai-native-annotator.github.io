@@ -88,7 +88,7 @@
 | `resources/gold/zh/gold.json` · `gold/en/gold.json` | 金标标注，按语言分开：中文 35 篇 2,278 句（SkillParseUMR `newdata/` 31 篇 + modular-parsing `real-umr-data/chinese` 4 篇），英文 580 篇 31,147 句（SkillParseUMR `newdata/umr_en_normalized/`）；来源写在各自的 `SOURCE.md` |
 | `resources/guidelines/umr_guidelines.md` | UMR 指南全文，修订版（HarnessOntologyAnnotation `guidelines-revised`，来源和 sha256 见同目录 `SOURCE.md`） |
 | `resources/specification/` | UMR 规范：`umr_specification.md`（规范速查表）、`umr_schema.md`（UMR Schema 网站，`scripts/build_specification.py` 生成），`umr_specification` 工具按章节和条目查 |
-| `docs/` | 样例文档（只有句子） |
+| `docs/` | 网站不带文档：这个目录在页面的 Python 里是空的，导入的文档写在这里（`import_doc`），`delete_doc` 从这里删 |
 | `vendor/` | penman 1.3.1、ancast 0.1.1 |
 
 **脚本和测试**
@@ -342,8 +342,9 @@ document 这个阶段每句三个并列的步骤，互不依赖：registry 里�
 
 - **没有 PropBank**：照 UMR 指南 Part 3-2-1-1（Stage 0），动词概念用词干、不带义项号（`ochdi` → `och`），参与者用通用角色（`actor`、`undergoer`、`theme`、`recipient`、`experiencer` 等）；抽象概念（`identity-91`、`have-org-role-92`…）照旧用编号角色；`frame` 写 `{}`。
 - **没有金标**：`propbank_lookup` 对乌兹别克语回答 "There is no PropBank for this language"，`search_annotations` 回答 "There is no gold data for 'uz'"；`search_guidelines` 照常能用。
-- **文档的语言**：`.umr` 开头写 `# :: lang uz`（`doc_lang` 先看这一行，没有就是有汉字为中文、否则英文）。导入框多了「语言」一项（自动 / 中文 / English / O'zbekcha），选了乌兹别克语就写这一行；按行导入时把标点切成单独的词，词里的 `'`、`ʻ`、连字符保留（`O'zbekiston`、`2023-yil`）。
-- **样例文档**：`uzbek_sample`（5 句，`data/skillparse/web_docs/uzbek_sample.txt`）。
+- **文档的语言**：`.umr` 开头写 `# :: lang uz`（`doc_lang` 先看这一行，没有就是有汉字为中文、否则英文）。导入框（和从 GitHub 打开的框）有「文档的语言」一块：`guess_lang(text)` 从文本识别（汉字 → 中文；乌兹别克语的常用词、oʻ gʻ 的写法、西里尔的 ў қ ғ ҳ → 乌兹别克语；否则英文；`sure` 为假时界面提示拿不准），醒目地显示出来让人确认或改选，导入时写这一行；按行导入时把标点切成单独的词，词里的 `'`、`ʻ`、连字符保留（`O'zbekiston`、`2023-yil`）。
+- **词目用乌兹别克语**：`umr_generate`、`predicate`、`np_phrase` 的 skill.md 都写明概念是句子里那个乌兹别克语词自己的词干，不翻译、不用英文词目或英文 PropBank 框架（`kitob` 不是 `book`，`bor` 不是 `go-02`）；英文只用在 UMR 自己规定的地方（抽象概念、命名实体类型、角色名、属性值）。
+- **没有样例文档**：网站不带任何文档；测试用的三篇在 `docs/verification/samples/`（`serve.py` 只在跑浏览器测试时把它们当成网站带的）。
 
 ### generate 阶段：一次生成整句（`generate`，web）
 
@@ -571,7 +572,7 @@ sent_type ─┬─ discourse ──┬─ relation 不是 none：每个 part �
 2. `distribute_generated(sentences, model)` 把回答按句分到 generate 阶段（载入时前面的句子按现状读，`_as_they_are`：前面某句还有没做完的一步，不妨碍后面的句子有文档级标注；手动加、改文档级关系和恢复暂存时也一样）：每句的 `umr_generate` 步骤直接取这一句的回答，`convert` 检查后照常载入 sentence、document 两个阶段，都算已确认。分之前 `_to_later_sentence` 把涉及两句的文档级关系归到靠后的那一句。某句载不进去就停在那里（后面的句子要读它）。
 3. 生成时 `S.generating` 记着进度（在写哪几句、完成了几句、这一次调用开始的时间、查了几次资料、每句大约几秒）；界面每秒更新进度条、已用时间和估计的剩余时间。每句几秒按模型记在 `localStorage`（`skillparse_generate_rate`），每次调用后用实际用时更新，第一次按 20 秒估。
 3. 中间栏只看一句：工具调用（`sentence_tools`，折叠着，结果点开才取 `tool_result`；下面是人自己查的表单：`tool_specs()` 列出流程里每个工具一次，`call_tool(name, args)` 不属于任何步骤、什么都不存，结果只留在页面的 `ui.asked` 里）、UMR 文本（句级图，后面是文件里那样写的情态标注：`documentLines(g, ['modal'], 预览的 doc_lines)`，`components/relations.js`；预览时提议改动的时间、共指关系也留着）、`graphPanel`（默认折叠；点节点 = 把它填进对话框）、情态关系（`relationsBlock(g, { groups: ['modal'] })`；时间和共指只在全文视图里）、工具调用（`sentence_tools`，结果点开才取 `tool_result`）。
-4. 文档级关系：`graph(i).doc` 的每一条带两端的词（`a_text`、`b_text`）和 `origin`（哪一步的第几条）。有 `origin` 的可以改：`change_doc_relation(i, origin, relation)`（`relation` 为空 = 删）、`add_doc_relation(i, group, source, relation, target)`（两端是变量或常量，`doc_nodes(i)` 给出可选的节点和它们的词）；都是改那一步的输出（`set_output`）。由事件的 modstr 写出的那条没有 `origin`，在图里改。
+4. 文档级关系：`graph(i).doc` 的每一条带两端的词（`a_text`、`b_text`）和 `origin`（哪一步的第几条）。有 `origin` 的可以改：`change_doc_relation(i, origin, relation)`（`relation` 为空 = 删）、`add_doc_relation(i, group, source, relation, target)`（两端是变量或常量，`doc_nodes(i)` 给出可选的节点和它们的词）；都是改那一步的输出（`set_output`）。由事件的 modstr 写出的那条（`(author :<强度> <事件>)`）没有 `origin`：它在关系列表里同样有下拉框和删除键，改的是这个事件的 `modstr` 属性（`apply_changes` 的 `set_attribute`，`value` 为空 = 删），文档级那一行跟着重写。模型（或谁）用 `set_doc_relation` / `delete_doc_relation` / `add_doc_relation` 来改这样一条时，bridge 也把它当成这个属性的改动（`changes.py` 的 `_modstr_change`）；`global_change`、`local_change` 的 skill.md 写明了情态强度就是 `modstr` 属性。
 5. 右边的助手只有一个，总是 `global_change`（`scope: document`，emit：`answer`、`changes`、`summary`、`notes`）：提问和讨论只答 `answer`，要改图才有 `changes`，要记的疑问放 `notes`（`{sentence, about, note}`，页面存在 `skillparse_notes`，`notes.js`，可导出 .md）。页面把这次对话前面的话作为 `history` 传进去（`given`）。中间选中一段（句子、UMR、关系）时弹出评论框（`commentOn`），评论前面加一行 `Selected in sentence N (text, tokens a-b): …`，走同一个 `send`。输入是每一句的原文、token、图和对齐，加上人正在看的句号（`index`）；skill.md 里写明评论只说这一句时只改这一句、说全文时各句都改。每条改动带 `sentence`，先 `preview_changes` 画在那一句上，点改动上的句号跳过去看。应用时按句调 `apply_changes(i, changes, name)`。输入里每句还带着它的文档级标注；改动除了改句子图的那几种，还有三种改文档级关系的（`add_doc_relation`、`delete_doc_relation`、`set_doc_relation`：`group`、`source`、`relation`、`target`，两端可以是任何句子的变量或常量），不经过 `apply_change` 规则，由桥接直接做（`_doc_change`），跨句的记到靠后的那一句。
 5. 图上直接改（`graph-view.js` 的 `onConcept`、`onEdge`）：点概念 = `rename_node`，点对着的字 = `set_span`（`3-4`，超出句子会被拒绝），点属性的值 = `set_attribute`（清空 = 删），点关系标签 = `delete_relation` + `add_relation`，也走 `apply_changes`，所以步骤重拆、文档级关系跟着走都和对话改图一样。
    UMR 文本里也一样（`modes/expert/edit.js` 的 `editableUmr`）：把 `g.penman` 扫一遍，概念、关系标签、属性的值各包成可点的 span，走同一个 `changeGraph`。点概念时小框里写它的对齐和对应的字，并在上面的句子里标出来（`lightWords`）；这里只发 `rename_node`，不改对齐。对齐如果是按概念自动补的（`n.auto`），改名前先发一条 `set_span` 把它写实，否则概念一改它就没了（`renamed()`）；图上原样确认一个自动补的对齐也会写实。

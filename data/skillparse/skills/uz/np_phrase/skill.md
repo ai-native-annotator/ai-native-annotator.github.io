@@ -15,7 +15,10 @@ their suffixes; a span counts whole words.
 
 The head noun is the **last noun** of the phrase (Uzbek modifiers come first). Its
 concept is its stem without case, possessive or plural suffixes: `maktabni`,
-`maktabimiz`, `maktablarda` → `maktab`.
+`maktabimiz`, `maktablarda` → `maktab`. **The lemma is Uzbek, never English**: the word's own
+stem as the sentence spells it, not a translation (`maktab`, not `school`; `katta`, not `big`).
+English appears only in what UMR itself fixes (abstract concepts such as `person` or `thing`,
+named-entity types, role names, attribute values).
 
 | the head noun is | fragment |
 |---|---|

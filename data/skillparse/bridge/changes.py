@@ -106,7 +106,8 @@ class Changes:
                 if not rows:
                     raise StepError("sentence %d has no document-level relation from %s to %s" % (j + 1, src, tgt))
                 if not rows[0].get("origin"):
-                    raise StepError("this relation is written from the event's modal strength: change its modstr")
+                    raise StepError("this relation is written from the event's modal strength: change it with "
+                                    "set_attribute (var: the event, attribute: modstr, value: the strength, or null to remove it)")
                 if op == "set_doc_relation" and not rel:
                     raise StepError("set_doc_relation needs the new label (relation)")
                 if not dry:
@@ -117,11 +118,36 @@ class Changes:
             return {"ok": False, "why": str(e), "sentence": j + 1}
         return {"ok": True, "sentence": j + 1}
 
+    def _modstr_change(self, i, c):
+        """A document-level change that is really of an event's modal strength, as the change of
+        the attribute it is: (author :<strength> <event>) is written from the event's `modstr`
+        (an attribute of its node in the step's JSON), not kept as a relation. So a change that
+        adds, relabels or removes such a relation sets, changes or removes the attribute. Any
+        other change comes back as it is."""
+        if c.get("op") not in self.DOC_OPS or str(c.get("source") or "").strip() != "author":
+            return c
+        group = str(c.get("group") or "").strip().lstrip(":")
+        tgt = str(c.get("target") or "").strip()
+        if group not in ("", "modal") or var_sentence(tgt) != int(i) + 1:
+            return c
+        rows = [r for r in self.graph(int(i))["doc"] if r["group"] == "modal" and r["a"] == "author" and r["b"] == tgt]
+        if any(r.get("origin") for r in rows):          # a relation somebody wrote as one: changed as one
+            return c
+        if c["op"] != "add_doc_relation" and not rows:
+            return c
+        rel = str(c.get("relation") or "").strip().lstrip(":")
+        if c["op"] == "delete_doc_relation":
+            rel = None
+        elif not rel:
+            return c
+        return {"op": "set_attribute", "var": tgt, "attribute": "modstr", "value": rel,
+                **({"sentence": c["sentence"]} if "sentence" in c else {})}
+
     def _with_doc_changes(self, i, changes, graph_changes, dry):
         """`changes` with the document-level ones taken out and done (or tried, dry) by the page:
         graph_changes(the rest) gives the review skill's result, into whose `applied` theirs go, in
         the order the changes were given."""
-        changes = [c for c in changes or [] if isinstance(c, dict)]
+        changes = [self._modstr_change(i, c) for c in changes or [] if isinstance(c, dict)]
         rest = [c for c in changes if c.get("op") not in self.DOC_OPS]
         if len(rest) == len(changes):
             return graph_changes(rest)

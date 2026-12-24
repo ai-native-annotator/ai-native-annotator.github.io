@@ -1,13 +1,13 @@
 /** Settings, import, export, and answering Jev's questions by hand. */
 
 import { h, clear, openModal, closeModal, toast, download } from '../infra/dom.js';
-import { S, SKILLSETS, assembled, loadDocs, open, forgetChanges } from '../state/session.js';
+import { S, SKILLSETS, assembled, loadDocs, open, forgetChanges, closeDocument } from '../state/session.js';
 import { settings, saveSettings, keys, saveKey, ROLES, KEY_NAMES, MODEL_CHOICES, JEV_VIA, VIA, currentChoice, route } from '../services/models/index.js';
 import { bundle } from '../services/skill-files.js';
-import { putImport, dropWork, workKey } from '../infra/db.js';
+import { putImport, dropImport, dropWork, workKey, keepValue } from '../infra/db.js';
 import { py } from '../infra/py.js';
 import { t } from '../i18n/index.js';
-import { token as githubToken, saveToken as saveGithubToken } from '../services/github.js';
+import { token as githubToken, saveToken as saveGithubToken, docSource } from '../services/github.js';
 
 /**
  * Settings, in four parts that fold: the API keys; the models (no choosing here: each role runs
@@ -89,6 +89,47 @@ export function openSettings() {
   openModal(t('settingsTitle'), body, { wide: false });
 }
 
+/** The languages a document can be in, as their speakers write them. */
+const LANGUAGES = [['zh', '中文'], ['en', 'English'], ['uz', "O'zbekcha"]];
+
+/**
+ * The language of a document about to be imported, for the person to confirm: found from the text
+ * (the page's Python, guess_lang), shown large with the procedure the document will open with, and
+ * changed with one click. Returns {el, value(), detect(text)}; a language the person picked stays
+ * whatever is found afterwards.
+ */
+export function languageConfirm() {
+  let lang = '';
+  let found = null;
+  let picked = false;
+  let asked = 0;
+  const el = h('div', { class: 'lang-confirm', role: 'group', 'aria-label': t('docLang') });
+  const draw = () => {
+    const name = (v) => LANGUAGES.find(([x]) => x === v)?.[1] || v;
+    const flow = SKILLSETS.find((s) => s.lang === lang)?.label;
+    clear(el,
+      h('div', { class: 'lang-confirm-head' }, h('strong', { text: t('docLang') }),
+        h('span', { class: `lang-found${found && !picked && !found.sure ? ' unsure' : ''}`,
+          text: !lang ? t('langWaiting') : picked ? t('langPicked', { lang: name(lang) }) : t(found?.sure ? 'langFound' : 'langFoundUnsure', { lang: name(lang) }) })),
+      h('div', { class: 'row lang-picks' }, LANGUAGES.map(([v, label]) => h('button', { type: 'button', class: 'btn lang-pick', 'data-lang': v, 'aria-pressed': String(v === lang), text: label,
+        onclick: () => { lang = v; picked = true; draw(); } }))),
+      lang ? h('div', { class: 'note lang-flow', text: flow ? t('langFlow', { flow }) : t('langNoFlow') }) : null);
+    el.dispatchEvent(new CustomEvent('change'));
+  };
+  draw();
+  return { el,
+    value: () => lang,
+    async detect(text) {
+      const mine = ++asked;
+      if (!text.trim()) { found = null; if (!picked) lang = ''; draw(); return; }
+      const got = await py('guess_lang', { text: text.slice(0, 20000) }).catch(() => null);
+      if (mine !== asked || !got) return;
+      found = got;
+      if (!picked) lang = got.lang;
+      draw();
+    } };
+}
+
 export function openImport() {
   const name = h('input', { type: 'text', value: 'my-document' });
   const area = h('textarea', { rows: 10, style: 'font-family:var(--sans)' });
@@ -100,10 +141,13 @@ export function openImport() {
   });
   const pick = (v) => radios.forEach(([x, r]) => { r.checked = x === v; });
   const chosen = () => radios.find(([, r]) => r.checked)[0];
-  // the document's language: found from the text (Chinese characters or not), or said (Uzbek)
-  const lang = h('select', {}, [['', t('langAuto')], ['zh', '中文'], ['en', 'English'], ['uz', "O'zbekcha"]]
-    .map(([v, label]) => h('option', { value: v, text: label })));
+  // the document's language: found from the text as soon as there is one, and confirmed by the person
+  const lang = languageConfirm();
   const err = h('div', { class: 'err' });
+  const go = h('button', { class: 'btn primary import-go', text: t('importGo') });
+  lang.el.addEventListener('change', () => { go.textContent = lang.value() ? t('importGoAs', { lang: LANGUAGES.find(([v]) => v === lang.value())[1] }) : t('importGo'); });
+  let typing = 0;
+  area.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => lang.detect(area.value), 400); });
   file.addEventListener('change', async () => {
     const f = file.files[0];
     if (!f) return;
@@ -116,29 +160,32 @@ export function openImport() {
       if (!chosen().startsWith('umr')) pick(graphs ? 'umr-load' : 'umr');
       else if (chosen() === 'umr-load' && !graphs) pick('umr');
     } else if (chosen().startsWith('umr')) pick('txt-lines');
+    await lang.detect(area.value);
   });
   const body = h('div', { style: 'display:grid;gap:8px' },
     h('div', { class: 'note', text: t('importDesc') }), file,
     h('fieldset', { class: 'card', style: 'display:grid;gap:4px' }, h('legend', { text: t('importFormat') }), radios.map((x) => x[2])),
     h('label', { text: t('paste') }), area,
     h('label', { class: 'row' }, h('span', { text: t('docName') }), name),
-    h('label', { class: 'row' }, h('span', { text: t('docLang') }), lang),
+    lang.el,
     err,
-    h('div', {}, h('button', { class: 'btn primary', text: t('importGo'), onclick: async () => {
+    h('div', {}, go));
+  go.addEventListener('click', async () => {
       const text = area.value.trim();
       if (!text) return;
+      if (!lang.value()) await lang.detect(text);
       err.textContent = '';
       let res;
       try {
-        res = await importDocument({ name: name.value.trim(), text, fmt: chosen(), lang: lang.value });
+        res = await importDocument({ name: name.value.trim(), text, fmt: chosen(), lang: lang.value() });
       } catch (e) {
         err.textContent = e.message;
         return;
       }
       closeModal();
-      toast(t('imported', { id: res.id, n: res.sentences }));
+      toast(t('imported', { id: res.id, n: res.sentences, lang: LANGUAGES.find(([v]) => v === res.lang)?.[1] || res.lang }), 6000);
       document.dispatchEvent(new CustomEvent('docs-changed', { detail: res.id }));
-    } })));
+  });
   openModal(t('importTitle'), body, { wide: false });
 }
 
@@ -147,7 +194,7 @@ export async function importDocument({ name, text, fmt, lang = '' }) {
   const res = await py('import_doc', { name, text, fmt, ...(lang ? { lang } : {}) });
   // the open document of this name is replaced: its unsaved changes must not be kept for it
   if (S.doc === res.id) await forgetChanges();
-  await putImport({ name: res.id, text, fmt, lang: lang || null });
+  await putImport({ name: res.id, text, fmt, lang: res.lang || lang || null });       // the language it was taken as: the same on the next visit
   // work kept for an earlier document of this name is not work on this one
   await Promise.all(SKILLSETS.map((s) => dropWork(workKey(s.id, res.id))));
   await loadDocs();
@@ -158,6 +205,49 @@ export async function importDocument({ name, text, fmt, lang = '' }) {
 export async function openImported(res) {
   const skillset = (SKILLSETS.find((s) => s.lang === res.lang) || SKILLSETS.find((s) => s.id === S.skillset) || SKILLSETS[0]).id;
   await reopen(skillset, res.id);
+}
+
+/**
+ * A document deleted from this browser, with everything kept for it: the file, the work on it
+ * under every procedure, an adjudication of it, where it came from. The person is asked first.
+ * Another document opens in its place, or the page shows how to add one.
+ */
+export async function deleteDocument(id = S.doc) {
+  if (!id || S.running > 0) return false;
+  if (!window.confirm(t('deleteAsk', { id }))) return false;
+  const lang = S.docs.find((d) => d.id === id)?.lang;
+  if (S.doc === id) await forgetChanges();
+  await py('delete_doc', { name: id });
+  await Promise.all([dropImport(id), ...SKILLSETS.map((s) => dropWork(workKey(s.id, id)))]);
+  keepValue(`moderation:${id}`, null);
+  docSource(id, null);
+  await loadDocs();
+  toast(t('deleted', { id }));
+  if (S.doc !== id) { fillSelectors(); return true; }
+  const next = S.docs.find((d) => d.lang === lang) || S.docs[0];
+  if (!next) {
+    await closeDocument();
+    fillSelectors();
+    return true;
+  }
+  await reopen((SKILLSETS.find((s) => s.lang === next.lang) || SKILLSETS.find((s) => s.id === S.skillset) || SKILLSETS[0]).id, next.id);
+  return true;
+}
+
+/** What the page shows while there is no document: how to add one. */
+export function drawEmpty() {
+  const el = document.getElementById('empty-state');
+  const none = !S.doc && !S.docs.length && S.docsListed;
+  document.body.classList.toggle('no-doc', none);
+  el.hidden = !none;
+  if (!none || el.dataset.lang === t('emptyTitle')) return;
+  el.dataset.lang = t('emptyTitle');
+  clear(el, h('div', { class: 'empty-card' },
+    h('h2', { text: t('emptyTitle') }), h('p', { text: t('emptyDesc') }),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary empty-import', text: t('emptyImport'), onclick: openImport }),
+      h('button', { class: 'btn empty-github', text: t('emptyGithub'), onclick: () => document.getElementById('btn-github')?.click() })),
+    h('p', { class: 'note', text: t('emptyNote') })));
 }
 
 export async function exportAs(kind) {
@@ -207,8 +297,13 @@ function fillSelectors() {
   const ss = document.getElementById('skillset');
   ss.replaceChildren(...SKILLSETS.map((s) => h('option', { value: s.id, text: s.label, selected: s.id === S.skillset })));
   const ds = document.getElementById('doc');
-  ds.replaceChildren(...S.docs.map((d) => h('option', { value: d.id, text: `${d.id} (${d.lang}, ${d.sentences})`, selected: d.id === S.doc })));
+  ds.replaceChildren(...(S.docs.length ? S.docs.map((d) => h('option', { value: d.id, text: `${d.id} (${d.lang}, ${d.sentences})`, selected: d.id === S.doc }))
+    : [h('option', { value: '', text: t('noDocument') })]));
+  ds.disabled = !S.docs.length;
+  document.getElementById('btn-delete-doc').disabled = !S.doc;
+  drawEmpty();
 }
+export { fillSelectors };
 
 export async function reopen(skillset, doc) {
   await open(skillset, doc);

@@ -18,7 +18,7 @@
 import { bootPython, onProgress, py } from './infra/py.js';
 import { S, SKILLSETS, loadDocs, render, onRender, setRestoreAsker, status, saveNow } from './state/session.js';
 import { stop, runNextAll } from './state/runner.js';
-import { openSettings, openImport, exportAs, askRestore, reopen } from './components/dialogs.js';
+import { openSettings, openImport, exportAs, askRestore, reopen, deleteDocument, drawEmpty, fillSelectors } from './components/dialogs.js';
 import { allImports, lastOpen, loadKept } from './infra/db.js';
 import { MODEL_CHOICES, DEFAULT_CHOICE, currentChoice, pickModel, route } from './services/models/index.js';
 import { closeModal, openModal, toast, h } from './infra/dom.js';
@@ -63,6 +63,8 @@ function wire() {
   document.addEventListener('settings-changed', fillModels);
   onRender(() => { if (document.getElementById('model-pick').dataset.role !== pickRole()) fillModels(); });
   document.getElementById('btn-import').addEventListener('click', openImport);
+  document.getElementById('btn-delete-doc').addEventListener('click', () => deleteDocument().catch(fail));
+  onRender(drawEmpty);
   document.getElementById('btn-stop').addEventListener('click', stop);
   document.getElementById('btn-next-all').addEventListener('click', () => runNextAll().catch(fail));
   document.getElementById('btn-export-umr').addEventListener('click', () => exportAs('umr').catch(fail));
@@ -82,7 +84,8 @@ function wire() {
   });
   document.getElementById('skillset').addEventListener('change', async (e) => {
     const meta = SKILLSETS.find((s) => s.id === e.target.value);
-    const doc = S.docs.find((d) => d.lang === meta.lang && d.id === S.doc) ? S.doc : (S.docs.find((d) => d.lang === meta.lang) || S.docs[0]).id;
+    const doc = S.docs.find((d) => d.lang === meta.lang && d.id === S.doc) ? S.doc : (S.docs.find((d) => d.lang === meta.lang) || S.docs[0])?.id;
+    if (!doc) { S.skillset = e.target.value; return; }          // no document yet: the procedure is kept for the first one
     await reopen(e.target.value, doc).catch(fail);
   });
   // a document in the other language opens with that language's procedure
@@ -140,7 +143,7 @@ async function boot() {
   const [info] = await Promise.all([bootPython(), loadKept()]);
   console.info('SkillParse Python ready', info);
   SKILLSETS.push(...info.skillsets);           // the procedures there are: the page's Python has the list
-  // the documents imported in this browser: the page's Python starts with only the samples
+  // the documents of this browser (the site ships none): each is put into the page's Python again
   for (const rec of await allImports()) {
     await py('import_doc', { name: rec.name, text: rec.text, fmt: rec.fmt, ...(rec.lang ? { lang: rec.lang } : {}) })
       .catch((err) => console.warn('re-import', rec.name, err));
@@ -152,7 +155,13 @@ async function boot() {
     : SKILLSETS.some((s) => s.id === last?.skillset) && !params.get('doc') ? last.skillset : SKILLSETS[0].id;
   const want = params.get('doc') || last?.doc;
   const lang = SKILLSETS.find((s) => s.id === skillset).lang;
-  const doc = (S.docs.find((d) => d.id === want) || S.docs.find((d) => d.lang === lang) || S.docs[0]).id;
+  const doc = (S.docs.find((d) => d.id === want) || S.docs.find((d) => d.lang === lang) || S.docs[0])?.id;
+  if (!doc) {                 // nothing was imported yet: the page says how to add a document
+    S.skillset = skillset;
+    fillSelectors();
+    status(t('noDocument'));
+    return;
+  }
   // a document asked for in the address opens with the procedure of its language (unless one is asked for too)
   const docLang = S.docs.find((d) => d.id === doc)?.lang;
   const fits = params.get('skills') || !params.get('doc') || !docLang ? skillset

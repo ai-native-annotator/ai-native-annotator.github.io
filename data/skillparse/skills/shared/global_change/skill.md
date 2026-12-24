@@ -79,9 +79,24 @@ sentences (where the relation is kept):
 | `delete_doc_relation` | `source`, `target` (and `group`, `relation` when several fit) | the relation goes |
 | `set_doc_relation` | `source`, `target`, `relation` (and `group`) | the relation's label changes |
 
+**An event's modal strength is an attribute, not a relation.** The line
+`(author :full-affirmative s2x)` of a sentence's `:modal` annotation is *written from* the event's
+`modstr` attribute (kept with the event's node, in the JSON of its step). To set, change or remove
+the author's strength for an event, use `set_attribute` on the event:
+`{{"op": "set_attribute", "var": "s2x", "attribute": "modstr", "value": "partial-affirmative"}}`
+(`value` null removes it). The values are full-affirmative, partial-affirmative,
+neutral-affirmative, neutral-negative, partial-negative, full-negative. Never answer that a modal
+strength cannot be changed, and do not use `set_doc_relation` or `delete_doc_relation` for it. The
+`*_doc_relation` changes of the `modal` group are for the other modal relations: those of a
+conceiver other than the author (`(s2p :partial-affirmative s2x)`), or of `null-conceiver`.
+
 - **Every place**, when the comment is about the whole document: go through all the sentences and
   change each place it applies to, so that nothing is left annotated the old way.
 - **Consistent.** The same thing gets the same structure in every sentence.
+- **Lexical concepts stay in the language of the sentence.** A node you add or rename for a word
+  of the sentence takes that word's own lemma: an Uzbek sentence gets Uzbek stems (`kitob`, not
+  `book`; `bor`, not `go-02`), a Chinese one Chinese words. English is only for what UMR itself
+  fixes: abstract concepts and rolesets, named-entity types, role names, attribute values.
 - **Complete, down to the leaves.** A node you add is written as a whole: a named entity with its
   `name` node and that node's `op` attributes; an event with its `aspect` and `modstr`.
 - Existing nodes are named by their variables; new nodes by `n1`, `n2`, … within their sentence.

@@ -17,6 +17,7 @@ import { h, clear, toast } from '../infra/dom.js';
 import { py } from '../infra/py.js';
 import { t, tOr } from '../i18n/index.js';
 import { S, afterChange } from '../state/session.js';
+import { applyPanel } from '../state/panel.js';
 import './relations-strings.js';
 
 /** The labels a relation of each group usually has (any other can still be kept as it is). */
@@ -81,15 +82,26 @@ function relationRow(r, index, { edit, here, onHover, onJump, conceptOf }) {
   const concept = (v) => (r.group === 'modal' && conceptOf ? conceptOf(v) || '' : '');
   const i = index - 1;
   const own = edit && r.origin;
-  const label = own ? h('select', { class: 'fx-rel-label' },
+  // (author :<strength> <event>) is written from the event's modal strength: changed here, it is
+  // the event's `modstr` attribute (in its step's JSON) that changes
+  const strength = edit && !r.origin && r.group === 'modal' && r.a === 'author' && isNode(r.b);
+  const setStrength = (value) => relationChanged(async () => {
+    const res = await applyPanel('global_change', i, [{ op: 'set_attribute', var: r.b, attribute: 'modstr', value }]);
+    const failed = res.applied.find((a) => !a.ok);
+    if (failed) throw new Error(tOr('fxCannot', failed.why, { why: failed.why }));
+  });
+  const label = own || strength ? h('select', { class: 'fx-rel-label', title: strength ? t('fxFromEvent') : '' },
     [...new Set([...(LABELS[r.group] || []), r.rel])].map((x) => h('option', { value: x, text: x, selected: x === r.rel }))) : h('span', { class: 'fx-rel-label', text: r.rel });
   if (own) label.addEventListener('change', () => relationChanged(() => py('change_doc_relation', { i, origin: r.origin, relation: label.value })));
+  if (strength) label.addEventListener('change', () => setStrength(label.value));
   const row = h('div', { class: 'fx-rel', 'data-a': r.a, 'data-b': r.b, 'data-group': r.group, 'data-s': index },
     here === null ? h('button', { class: 'btn sm link fx-rel-at', title: t('fxGoSent', { n: index }), text: t('fxOtherSent', { n: index }), onclick: () => onJump?.(i) }) : null,
     endChip(r.a, r.a_text, here ?? index, concept(r.a)), label, endChip(r.b, r.b_text, here ?? index, concept(r.b)),
     own ? h('button', { class: 'btn sm ghost fx-rel-del', title: t('fxDelete'), text: '✕',
       onclick: () => relationChanged(() => py('change_doc_relation', { i, origin: r.origin })) })
-      : edit ? h('span', { class: 'note', text: t('fxFromEvent') }) : null);
+      : strength ? [h('button', { class: 'btn sm ghost fx-rel-del', title: t('fxDelete'), text: '✕', onclick: () => setStrength(null) }),
+        h('span', { class: 'note fx-from-event', text: t('fxFromEvent') })]
+        : null);
   if (onHover) {
     row.addEventListener('mouseenter', () => onHover([r.a, r.b].filter(isNode)));
     row.addEventListener('mouseleave', () => onHover(null));

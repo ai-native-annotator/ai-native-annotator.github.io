@@ -56,7 +56,7 @@ const check = (label, ok, extra = '') => {
     await page.fill('#modal textarea', text);
     await page.fill('#modal input[type=text]', name);
     await page.check('#modal input[value="txt-lines"]');
-    await page.click('#modal button:text-is("导入")');
+    await page.click('#modal .import-go');
     await page.waitForFunction((n) => document.getElementById('doc').value === n
       && /就绪/.test(document.getElementById('status').textContent), name, { timeout: 60000 });
   };

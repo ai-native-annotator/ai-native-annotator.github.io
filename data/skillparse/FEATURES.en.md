@@ -50,11 +50,12 @@ Annotations live in a GitHub repository, and adjudication is done entirely with 
 
 ## 2. Documents
 
-- Sample documents come with the page (Chinese, English, Uzbek).
+- The page ships **no documents**: the first visit is empty and says how to import one or open one from GitHub. A document is kept in this browser only.
+- **Delete**: the 🗑 beside the document menu deletes the document on screen (it asks once), with its annotation, progress and adjudication record in this browser; this cannot be undone. Another document opens, or the page is empty again.
 - **Import…**:
   - plain text, one sentence per line or split into sentences automatically;
   - a .umr file, its sentences only (to annotate again) or with its annotation (every loaded step is confirmed, and can still be changed);
-  - the language is detected, or you choose it (choose it for Uzbek).
+  - **the language is found from the text and you confirm it**: once a file is picked or text pasted, the dialog says in large type which language it found (中文 / English / O'zbekcha; it says so when it is not sure) and which procedure the document will open with; click another if it is wrong. Opening from GitHub does the same. Uzbek is recognised by its common words and its oʻ, gʻ spellings (Cyrillic too).
 - Imported documents and your progress are kept in this browser; after a reload the page offers to restore them.
 
 ## 3. Stage 1: whole sentences

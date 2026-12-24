@@ -16,7 +16,6 @@ engine/            registry.py (the registry parser and its expressions), umrinp
                    sentences and tokens), umroutputhandler.py (the .umr text)
 bridge/            the page's own Python (below)
 umr/               UMR's list of discourse relations
-docs/              sample documents, sentences only
 resources/         what the tools search; not loaded at boot (below)
 vendor/            penman 1.3.1 (MIT) and ancast 0.1.1 (MIT; the Adjudicate mode's agreement scores),
                    unpacked into the Python path at boot
@@ -115,6 +114,6 @@ from the two upstream repositories when their data changes.
 | `resources/specification/` | the UMR specification sheet and the UMR Schema site as chapters and entries, read by `umr_specification` |
 | `resources/propbank/zh.json`, `en.json` | PropBank: every roleset with its roles and all its examples (`propbank_lookup`) |
 
-`search_annotations` never returns a sentence of the document being annotated (the sample
-documents are gold documents too). Uzbek has no PropBank and no gold: both tools answer nothing
+`search_annotations` never returns a sentence of the document being annotated (an imported
+document may be a gold document too). Uzbek has no PropBank and no gold: both tools answer nothing
 for it.

@@ -6,7 +6,7 @@
 import { h, clear, openModal, closeModal, toast, extLink } from '../infra/dom.js';
 import { S, assembled } from '../state/session.js';
 import { py } from '../infra/py.js';
-import { importDocument, openImported, openSettings } from './dialogs.js';
+import { importDocument, openImported, openSettings, languageConfirm } from './dialogs.js';
 import { token, parseRepo, repoInfo, listFiles, fileText, docSource, umrPath, submitAnnotation, whoami } from '../services/github.js';
 import { KEYS, readJson, writeJson } from '../infra/local.js';
 import { t } from '../i18n/index.js';
@@ -45,6 +45,7 @@ export function openFromGitHub() {
   const how = h('select', { class: 'gh-how' });
   const err = h('div', { class: 'err' });
   const go = h('button', { class: 'btn primary gh-open-go', text: t('ghOpenGo'), disabled: true });
+  const lang = languageConfirm();
   let text = '';
   const formats = () => {
     const p = files.value || f.path.value;
@@ -62,6 +63,7 @@ export function openFromGitHub() {
       text = await fileText(src, src.path, src.base);
       if (text === null) throw new Error(`${src.path}: 404`);
       formats();
+      await lang.detect(text);
       go.disabled = false;
     } catch (e) { err.textContent = e.message; }
   };
@@ -83,7 +85,7 @@ export function openFromGitHub() {
     try {
       const src = await f.read();
       const name = src.path.split('/').pop().replace(/\.(txt|umr)$/i, '');
-      const res = await importDocument({ name, text, fmt: how.value });
+      const res = await importDocument({ name, text, fmt: how.value, lang: lang.value() });
       docSource(res.id, src);
       closeModal();
       await openImported(res);
@@ -98,6 +100,7 @@ export function openFromGitHub() {
     files,
     h('label', { class: 'gh-field' }, h('span', { text: t('ghPath') }), f.path),
     h('label', { class: 'gh-field' }, h('span', { text: t('ghHow') }), how),
+    lang.el,
     err, h('div', {}, go));
   openModal(t('ghOpenTitle'), body, { wide: false });
 }

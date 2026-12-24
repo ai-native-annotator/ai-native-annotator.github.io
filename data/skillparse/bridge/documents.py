@@ -16,6 +16,38 @@ LANGS = ("zh", "en", "uz")
 UZ_TOKEN = re.compile(r"[\w'ʻʼ‘’`-]+|[^\w\s]")
 
 
+# words Uzbek and English texts are full of, by which a text in Latin letters is told to be one or the other
+UZ_WORDS = frozenset("va bilan uchun bu ham emas edi ekan lekin yoki bir juda kerak shu u ular men sen biz siz uning ularning "
+                     "esa deb har hamda yil yili kabi boshqa bor yoq qilish qildi qilgan boldi bolgan bolib ozbekiston "
+                     "kun katta yangi hech nima kim qanday chunki agar keyin oldin hozir bugun".split())
+EN_WORDS = frozenset("the of and to in is was a an that it for on with as by at from this are were be has have had not "
+                     "but or which his her their they he she we you i its will would can said".split())
+UZ_MARK = re.compile(r"[og]['ʻʼ‘’`]", re.I)
+
+
+def guess_lang(text):
+    """The language a plain text is in, as well as can be told: {"lang": zh | uz | en, "sure"}.
+    Chinese characters are zh; Uzbek is told by its Cyrillic letters (ў қ ғ ҳ), by oʻ and gʻ, and
+    by its commonest words; anything else is en, and it is sure only when English words are there."""
+    text = str(text or "")
+    if "# :: snt" in text:                      # a .umr file: its Words: lines, and what it says it is
+        said = re.search(r"^#\s*::\s*lang\s+(\w+)\s*$", text, re.M)
+        if said and said.group(1) in LANGS:
+            return {"lang": said.group(1), "sure": True}
+        text = "\n".join(re.findall(r"^Words:(.*)$", text, re.M)) or text
+    if re.search(r"[一-鿿]", text):
+        return {"lang": "zh", "sure": True}
+    if re.search(r"[ўқғҳЎҚҒҲ]", text):
+        return {"lang": "uz", "sure": True}
+    words = [w.lower() for w in re.findall(r"[^\W\d_]+(?:['ʻʼ‘’`][^\W\d_]+)*", text)]
+    plain = [re.sub(r"['ʻʼ‘’`]", "", w) for w in words]
+    uz = sum(1 for w in plain if w in UZ_WORDS) + sum(1 for w in words if UZ_MARK.search(w))
+    en = sum(1 for w in plain if w in EN_WORDS)
+    if uz > en and uz >= 2:
+        return {"lang": "uz", "sure": uz >= 3 and uz > 2 * en}
+    return {"lang": "en", "sure": en >= 3}
+
+
 def _empty_block(n, words):
     """Sentence n of a header-only .umr: its words, and nothing annotated."""
     return "\n".join([RULE80, "# :: snt%d" % n, "Index: " + " ".join(str(k + 1) for k in range(len(words))),
@@ -30,7 +62,7 @@ def umr_from_text(text, lang=None):
     import umrinputhandler as U
     lines = [U.clean(l) for l in text.splitlines()]
     lines = [l for l in lines if l]
-    lang = lang or U.guess_lang(text)
+    lang = lang or guess_lang(text)["lang"]
     blocks = []
     for n, line in enumerate(lines, 1):
         words = UZ_TOKEN.findall(line) if lang == "uz" else U.tokenize(line, lang)
@@ -68,7 +100,9 @@ def strip_umr(text):
 
 
 def list_docs():
-    """Every document there is: [{id, sentences, lang}]."""
+    """Every document there is: [{id, sentences, lang}]. The site ships none: a document is one
+    somebody imported."""
+    os.makedirs(DOCS, exist_ok=True)
     out = []
     for f in sorted(os.listdir(DOCS)):
         if f.endswith(".umr"):
@@ -90,6 +124,7 @@ def import_doc(name, text, fmt="txt-lines", lang=None):
                      file kept as <name>.annotation, which opening it loads into the steps.
     """
     import umrinputhandler as U
+    os.makedirs(DOCS, exist_ok=True)
     name = re.sub(r"[^\w.-]+", "_", name or "imported")[:60] or "imported"
     annotation = annotation_path(name)
     for old in (annotation, os.path.join(DOCS, name + ".txt")):
@@ -104,7 +139,7 @@ def import_doc(name, text, fmt="txt-lines", lang=None):
             out = "# :: lang %s\n" % said + out
     else:
         if fmt == "txt-split":
-            lang = lang or U.guess_lang(text)
+            lang = lang or guess_lang(text)["lang"]
             sents = []
             for line in text.splitlines():
                 line = U.clean(line)
@@ -120,6 +155,21 @@ def import_doc(name, text, fmt="txt-lines", lang=None):
         with open(annotation, "w", encoding="utf-8") as f:
             f.write(text)
     return {"id": name, "sentences": len(re.findall(r"#\s*::\s*snt\d+", out)), "lang": doc_lang(out)}
+
+
+def delete_doc(name):
+    """A document removed: its sentences, the text made for the engine, and the annotation it was
+    imported with. Returns whether there was one."""
+    name = str(name)
+    if not name or name != os.path.basename(name):
+        raise StepError("not a document: %r" % name)
+    found = False
+    for ext in (".umr", ".txt", ".annotation"):
+        path = os.path.join(DOCS, name + ext)
+        if os.path.exists(path):
+            os.remove(path)
+            found = found or ext == ".umr"
+    return found
 
 
 def annotation_path(doc):

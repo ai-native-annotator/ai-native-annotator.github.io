@@ -56,6 +56,33 @@ def iaa_changes(i, other):
 
 
 class Documents(unittest.TestCase):
+    def test_the_language_of_a_text_is_found_uzbek_too(self):
+        lang = lambda text: call("guess_lang", text=text)  # noqa: E731
+        self.assertEqual(lang("玳瑁是海龟。"), {"lang": "zh", "sure": True})
+        self.assertEqual(lang("The turtle eats sponges in the sea and it is very old."), {"lang": "en", "sure": True})
+        self.assertEqual(lang("Toshbaqa dengizda yashaydi va u juda katta. Bu hayvon uchun suv kerak."), {"lang": "uz", "sure": True})
+        self.assertEqual(lang("O‘zbekiston Respublikasi 2023-yil bilan bogʻliq.")["lang"], "uz")
+        self.assertEqual(lang("Сув қаерда?"), {"lang": "uz", "sure": True})
+        self.assertEqual(lang("Zzz qqq."), {"lang": "en", "sure": False})          # nothing to go by: said, but not sure
+        # a text imported with no language said is taken as what was found
+        self.assertEqual(call("import_doc", name="t_found", text="Toshbaqa dengizda yashaydi va u juda katta .\n", fmt="txt-lines")["lang"], "uz")
+
+    def test_a_document_is_deleted_with_what_was_kept_for_it(self):
+        call("import_doc", name="t_gone", text=GOLD, fmt="umr-load", lang="en")
+        call("open", skillset="web-en", doc="t_gone")
+        self.assertIn("t_gone", [d["id"] for d in call("docs")])
+        res = call("delete_doc", name="t_gone")
+        self.assertTrue(res["deleted"])
+        self.assertNotIn("t_gone", [d["id"] for d in res["docs"]])
+        with self.assertRaisesRegex(local_bridge.BridgeError, "no document is open"):       # the open one was closed
+            call("items", w="sentence")
+        self.assertFalse(call("delete_doc", name="t_gone")["deleted"])
+        with self.assertRaisesRegex(local_bridge.BridgeError, "not a document"):
+            call("delete_doc", name="../skills")
+        # imported again, it comes without the annotation it had before
+        call("import_doc", name="t_gone", text=GOLD, fmt="umr", lang="en")
+        self.assertNotIn("loaded", call("open", skillset="web-en", doc="t_gone"))
+
     def test_a_text_becomes_one_sentence_per_line_in_its_language(self):
         zh = call("import_doc", name="t_zh", text="他来了。\n\n我走了。\n", fmt="txt-lines")
         self.assertEqual((zh["sentences"], zh["lang"]), (2, "zh"))
@@ -237,6 +264,31 @@ class Corrections(unittest.TestCase):
         added = next(r for r in call("graph", i=1)["doc"] if r["a"] == "s1l" and r["group"] == "temporal")
         call("change_doc_relation", i=1, origin=added["origin"])
         self.assertEqual(temporal(), [("document-creation-time", "overlap", "s2d")])
+
+    def test_a_modal_strength_is_changed_as_the_events_attribute_however_it_is_asked_for(self):
+        def strength():
+            return {r["b"]: (r["rel"], r.get("origin")) for r in call("graph", i=0)["doc"] if r["group"] == "modal" and r["a"] == "author"}
+        # an event given a modal strength: the line is written from its modstr, not kept as a relation
+        event = next(n["var"] for n in call("graph", i=0)["nodes"] if n["var"] not in strength() and n["concept"] != "name")
+        call("apply_changes", i=0, name="global_change", changes=[{"op": "set_attribute", "var": event, "attribute": "modstr", "value": "full-affirmative"}])
+        self.assertEqual(strength()[event], ("full-affirmative", None))
+        new = "neutral-negative"
+        # asked for as a change of the relation (as a model may): it is the attribute that changes
+        res = call("apply_changes", i=0, name="global_change",
+                   changes=[{"op": "set_doc_relation", "group": "modal", "source": "author", "target": event, "relation": new}])
+        self.assertTrue(res["applied"][0]["ok"], res)
+        self.assertEqual(strength()[event], (new, None))
+        self.assertIn("(author :%s %s)" % (new, event), call("graph", i=0)["document"])
+        # and as the attribute itself, which is what the page's own menu does
+        call("apply_changes", i=0, name="global_change", changes=[{"op": "set_attribute", "var": event, "attribute": "modstr", "value": "partial-affirmative"}])
+        self.assertEqual(strength()[event][0], "partial-affirmative")
+        # removed the same way
+        res = call("apply_changes", i=0, name="global_change", changes=[{"op": "delete_doc_relation", "source": "author", "target": event}])
+        self.assertTrue(res["applied"][0]["ok"], res)
+        self.assertNotIn(event, strength())
+        # the prompts say so
+        asked = call("panel_start", name="global_change", i=0, comment="x")
+        self.assertIn("modal strength is an attribute", asked["system"] + asked["instructions"])
 
     def test_the_nodes_a_relation_may_name_have_their_words(self):
         nodes = {n["var"]: n for n in call("doc_nodes", i=1)}

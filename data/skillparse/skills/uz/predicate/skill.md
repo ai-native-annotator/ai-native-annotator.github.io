@@ -38,6 +38,12 @@ counts whole words.
 - A focus construction that only highlights a part of a clause (`X Y tomonidan qurilgan`)
   is headed by the verb inside, never by `identity-91`.
 
+**The lemma is Uzbek, never English.** A lexical concept is the Uzbek word's own stem, spelled as
+in the sentence: do not translate it, and do not use an English lemma or an English PropBank frame
+(`bor`, not `go` or `go-02`; `ko'r`, not `see-01`; `kitob`, not `book`). English appears only in
+what UMR itself fixes: the abstract concepts above, the named-entity types, the role names and the
+attribute values.
+
 **Otherwise the verb.** The concept is the verb's **stem**, the dictionary form without
 `-moq` and without tense, person, negation or voice suffixes: `ochdi`, `ochilgan`,
 `ochmoqchi` → `och`; `o'qiyapti` → `o'qi`; `suhbatlashdi` → `suhbatlash`. A passive

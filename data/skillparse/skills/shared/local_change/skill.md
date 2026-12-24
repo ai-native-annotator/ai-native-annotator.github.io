@@ -46,6 +46,10 @@ language of the comment).
 | `set_span` | `var`, `span` (`[first, last]`, or `null`) | the words the node is aligned to change: a node that stands for several words (a compound verb, a multi-word expression) gets the span of all of them |
 | `merge_nodes` | `var`, `into`, `concept` (optional) | two nodes that are one concept become one: `var` goes into `into`, which takes its edges and attributes, is aligned to the words of both, and gets the new `concept` when one is given (`sovg'a` + `qil` → `sovg'a-qil`) |
 
+- **Lexical concepts stay in the language of the sentence.** A node you add or rename for a word
+  of the sentence takes that word's own lemma: an Uzbek sentence gets Uzbek stems (`kitob`, not
+  `book`; `bor`, not `go-02`), a Chinese one Chinese words. English is only for what UMR itself
+  fixes: abstract concepts and rolesets, named-entity types, role names, attribute values.
 - **Complete, down to the leaves.** A node you add is written as a whole: a named entity with its
   `name` node and that node's `op` attributes; an event with its `aspect` and `modstr` and the
   participants the sentence gives it; a date with its parts. Nothing is left for a later step.
@@ -60,6 +64,10 @@ language of the comment).
   directed-achievement, reversible-directed-achievement, irreversible-directed-achievement,
   inceptive. `modstr` (the author's strength for an event): full-affirmative, partial-affirmative,
   neutral-affirmative, neutral-negative, partial-negative, full-negative. `polarity`: `-`.
+- **Modal strength is the `modstr` attribute.** The line `(author :full-affirmative s2x)` of the
+  document-level annotation is written from the event's `modstr`: to set, change or remove it, use
+  `set_attribute` (`var` the event, `attribute` `modstr`, `value` the strength, or null). Never
+  answer that it cannot be changed.
 - Change what the comment asks for, and what that needs; leave everything else as it is. If the
   comment is unclear, or the graph already does what it asks, return no changes and say so.
 - `summary`: what you change and why, in the language of the comment.

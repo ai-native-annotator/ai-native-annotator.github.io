@@ -60,11 +60,12 @@ export async function allImports() {
   const recs = await run('imports', 'readonly', (s) => s.getAll());
   return (recs || []).sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
+export const dropImport = (name) => run('imports', 'readwrite', (s) => s.delete(name));
 export const putImport = (rec) => run('imports', 'readwrite', (s) => s.put({ ...rec, at: new Date().toISOString() }, rec.name));
 
 /** The document last open, for the next visit. */
 export function lastOpen(value) {
-  if (!value) return readJson(KEYS.last, null);
+  if (value === undefined) return readJson(KEYS.last, null);
   writeJson(KEYS.last, value);
   return null;
 }

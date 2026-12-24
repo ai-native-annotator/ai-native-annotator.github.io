@@ -32,6 +32,7 @@ export const S = {
   mode: 'manual',         // 'manual' | 'expert' | 'apprentice' | 'moderate' (modes.js): which view is on screen
   generating: null,       // a whole-document generation at work (generateDocument): how far it is
   skillset: null, doc: null, docs: [], desc: null,
+  docsListed: false,      // the documents were asked for (none is then really none: the page says how to add one)
   wave: null, item: 0, node: null,
   items: [], episode: null, detail: null,
   tab: 'graph', editing: false, hinting: false,
@@ -156,6 +157,7 @@ export function waveDesc(name = S.wave) {
 
 export async function loadDocs() {
   S.docs = await py('docs');
+  S.docsListed = true;
 }
 
 export async function open(skillset, doc) {
@@ -214,6 +216,18 @@ export async function open(skillset, doc) {
   }
   status(problems.length ? problems.join('; ') : t('ready'));
   if (loaded || restored) toast(problems[0], 9000);
+}
+
+/** No document is open any more (the last one was deleted): the page shows how to add one. */
+export async function closeDocument() {
+  await forgetChanges();
+  Object.assign(S, { doc: null, desc: null, wave: null, item: 0, node: null, items: [], episode: null, detail: null, umr: null, preview: null });
+  S.graphs.clear();
+  S.graphStamp++;
+  savedMark('');
+  lastOpen(null);
+  status(t('noDocument'));
+  render();
 }
 
 export async function refresh({ detail = true } = {}) {
