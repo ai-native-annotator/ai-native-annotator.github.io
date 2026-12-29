@@ -394,7 +394,7 @@ body[data-mode="apprentice"] .focus { overflow: auto; }
 .ap { width: 100%; margin: 0 auto; padding: 12px 18px 24px; display: grid; gap: 12px; align-content: start; }
 .ap-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr); gap: 16px; align-items: start; }
 .ap-graph { position: sticky; top: 0; display: grid; gap: 6px; min-width: 0; }
-.ap-side { display: grid; gap: 12px; min-width: 0; }
+.ap-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }   /* one column no wider than its place: a long sentence wraps */
 .ap-umr { font-size: 13px; white-space: pre; overflow: auto; margin: 0; }
 .ap-var { cursor: pointer; border-radius: 3px; } .ap-var:hover { background: var(--line-soft); }
 .ap-var.on { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
