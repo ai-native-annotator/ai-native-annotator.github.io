@@ -13,6 +13,7 @@ export const ui = {
   doc: '', summary: null, opening: null, groups: null, repo: null, base: '', keyword: null, busy: '', err: '', drawn: '',
   view: 'sentence',       // 'sentence': one sentence; 'document': the whole text with its document-level annotation
   whole: null,            // {key, graphs, per}: for the whole-document view, every sentence's graph and how the annotators stand to it
+  split: Number(localStorage.getItem('skillparse_md_split')) || 56,      // how much of a sentence's height the graphs take, in percent
   vars: false,            // whether the whole text shows the variables after their words
   switching: false, asking: null, starting: false, other: false, fields: null, folded: false,
   detail: null,           // {key, d, g}: the sentence on screen: the other's changes of it, and its graph now

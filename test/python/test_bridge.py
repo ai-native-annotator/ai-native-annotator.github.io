@@ -677,6 +677,14 @@ class Comparison(unittest.TestCase):
         # the other's own text is read beside the base: its nodes under the base's names
         self.assertIn("(s1d / dead-01", iaa_changes(i=0, other="ben")["text"]["graph"])
 
+    def test_a_modal_strength_that_differs_is_not_drawn_in_the_sentence_graph(self):
+        moderating("mod_modstr", GOLD.replace(":full-affirmative", ":partial-affirmative", 1))
+        ov = call("iaa_overview", i=0)
+        self.assertEqual([it["kind"] for it in ov["items"]], ["document-label"])
+        # it is of the document level: no annotator wrote a :modstr in the graph, and none is shown there
+        self.assertNotIn("modstr", "".join(x["t"] for ln in (ov["lines"] or []) for x in ln))
+        self.assertEqual((ov["items"][0]["base"], ov["items"][0]["other"]), (":full-affirmative", ":partial-affirmative"))
+
     def test_the_adjudicated_version_is_read_with_how_every_annotator_stands_to_it(self):
         moderating("mod_overview", GOLD.replace("(s2t / thing)", "(s2t / event)").replace("(s1p :same-entity s2p)", "(s1p :subset-of s2p)"))
         ov = call("iaa_overview", i=1)

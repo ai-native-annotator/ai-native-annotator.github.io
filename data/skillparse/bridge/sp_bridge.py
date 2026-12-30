@@ -212,6 +212,13 @@ class Session:
             if len(decided) < len(items):
                 dv = preview(decided)
                 settled = {flat(ln) for ln in marked(dv)} if dv else set()
+            # the graph is drawn with the differences of the graph only: a modal strength that
+            # differs is of the document level (it is written from the event's :modstr, which
+            # would otherwise show in the graph as if somebody had written it there)
+            graph_keys = [it["key"] for it in items if not it["kind"].startswith("document")]
+            if len(graph_keys) < len(items):
+                gv = preview(graph_keys)
+                pv["lines"] = gv.get("lines") if gv else None
             for ln in marked(pv):
                 if settled is not None and flat(ln) not in settled:
                     for x in ln:

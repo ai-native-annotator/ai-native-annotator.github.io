@@ -310,6 +310,21 @@ function fakeGitHub() {
     litHere === '它' && /^\(s2x \/ 它-011 它们-012 \| \(s2x \/ 它-01 \| \(s2x \/ 它们-01$/.test(sameNode), `${litHere} · ${sameNode}`);
   const boxes = await page.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); const o = (q) => getComputedStyle(document.querySelector(q)).overflowY; return [r('.md-upper').bottom <= r('.md-lower').top + 1, o('.md-lower'), o('.md-cols .md-text'), getComputedStyle(document.querySelector('.md-main')).overflowY].join(); });
   check('the graphs above and the places to decide below scroll each by themselves', boxes === 'true,auto,auto,hidden', boxes);
+  // the bar between them is dragged to give one more room; a place pointed at in the graph is found below
+  const upperH = () => page.evaluate(() => Math.round(document.querySelector('.md-upper').getBoundingClientRect().height));
+  const h0 = await upperH();
+  const bar = await (await page.$('.md-divider')).boundingBox();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + 4 - 120, { steps: 4 });
+  await page.mouse.up();
+  const h1 = await upperH();
+  await page.dblclick('.md-divider');
+  check('the bar between the graphs and the choices is dragged to change how high each is; a double click puts it back',
+    h0 - h1 > 80 && h0 - h1 < 135 && Math.abs((await upperH()) - h0) < 3, `${h0} → ${h1}`);
+  await page.hover('.md-new-version .md-text .ad-open');
+  check('pointing at a place not decided in the new version marks its card below',
+    (await page.$$eval('.md-change.at', (e) => e.map((x) => x.dataset.kind).join())) === 'concept');
   // the whole document: the text above, every document-level relation below, differences decided there
   await page.click('.md-whole');
   await page.waitForSelector('.md-main.whole .fx-article .fx-art-row');

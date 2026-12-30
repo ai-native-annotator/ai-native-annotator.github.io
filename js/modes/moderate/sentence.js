@@ -193,7 +193,7 @@ export function placeCard(s, i, group, where = null) {
     h('span', { class: value === null || value === undefined ? 'md-pick-value note' : 'md-pick-value', text: value ?? t('moNothing') }), whoMarks(s, names));
   const taken = (it) => { settle(i, group); accept(i, [it]); };
   const kept = () => { settle(i, group); refuse(i, open); };
-  return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': first.kind, onmouseenter: () => lightItem(first, true), onmouseleave: () => lightItem(first, false) },
+  return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': first.kind, 'data-place': first.place, onmouseenter: () => lightItem(first, true), onmouseleave: () => lightItem(first, false) },
     h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${first.kind}`) }),
       where || h('span', { class: 'md-where' }, h('span', { class: 'md-where-vars', text: first.at.filter((v) => nodes.has(v)).join(' → ') }), ' ', first.where || '')),
     h('div', { class: 'md-picks' },
@@ -260,7 +260,7 @@ function colouredGraph(s, lines, items) {
     if (!x.m) return x.t;
     const it = x.o && x.i?.length ? items[x.i[0]] : null;
     if (!it) return h('span', { class: x.o ? 'ad-open' : AD[x.m] || '', text: x.t });
-    const reading = (names, text) => h('span', { class: `ad-open${names.length ? ` who-c${numOf(s, names[0])}` : ''}`, title: names.join(', ') }, text, whoMarks(s, names));
+    const reading = (names, text) => h('span', { class: `ad-open${names.length ? ` who-c${numOf(s, names[0])}` : ''}`, title: names.join(', '), 'data-place': it.place }, text, whoMarks(s, names));
     // a concept read in several ways: every reading is written, not only the one tried last
     if (x.m === 'chg' && it.kind === 'concept') return items.filter((o) => o.place === it.place).map((o) => reading(o.who, o.other));
     return reading(x.m === 'del' ? it.same : it.who, x.t);
@@ -323,7 +323,19 @@ function showSame(cols) {
     mark(v);
     if (v) lightWords([v]);
   });
-  cols.addEventListener('mouseleave', () => { mark(null); lightWords([]); });
+  // a place to decide pointed at in the graph: its card below is brought into view and marked
+  cols.addEventListener('mouseover', (e) => {
+    const place = e.target.closest?.('.ad-open[data-place]')?.dataset.place;
+    const lower = cols.closest('.md-main')?.querySelector('.md-lower');
+    lower?.querySelectorAll('.md-change.at').forEach((x) => x.classList.remove('at'));
+    const card = place && [...(lower?.querySelectorAll('.md-change[data-place]') || [])].find((x) => x.dataset.place === place);
+    if (!card) return;
+    card.classList.add('at');
+    const r = card.getBoundingClientRect();
+    const b = lower.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) lower.scrollTop += r.top - b.top - 40;
+  });
+  cols.addEventListener('mouseleave', () => { mark(null); lightWords([]); cols.closest('.md-main')?.querySelectorAll('.md-change.at').forEach((x) => x.classList.remove('at')); });
   return cols;
 }
 
@@ -454,6 +466,29 @@ export function noteOwn(i, g, keys) {
   });
 }
 
+/**
+ * The bar between the graphs and the places to decide: dragged, it gives one more room and the
+ * other less (kept while the page is open, and in this browser); a double click puts it back.
+ */
+function divider(el) {
+  const set = (pct) => {
+    ui.split = Math.min(85, Math.max(15, pct));
+    localStorage.setItem('skillparse_md_split', String(ui.split));
+    const upper = el.querySelector(':scope > .md-upper');
+    if (upper) upper.style.flexBasis = `${ui.split}%`;
+  };
+  const bar = h('div', { class: 'md-divider', title: t('moDivider'), role: 'separator', 'aria-orientation': 'horizontal' });
+  bar.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    const move = (m) => { const b = el.getBoundingClientRect(); set(((m.clientY - b.top) / b.height) * 100); };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', () => bar.removeEventListener('pointermove', move), { once: true });
+  });
+  bar.addEventListener('dblclick', () => set(56));
+  return bar;
+}
+
 export async function drawMain(el) {
   const s = session();
   const i = S.item;
@@ -508,12 +543,13 @@ export async function drawMain(el) {
   const toWhole = () => { ui.view = 'document'; again(); };
   clear(el,
     // above: the sentence and its graphs, each scrolling by itself; below: what there is to decide
-    h('div', { class: 'md-upper' }, agreement(now),
+    h('div', { class: 'md-upper', style: `flex-basis:${ui.split ?? 56}%` }, agreement(now),
       h('div', { class: 'fx-title' }, h('strong', { text: t('moSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` }),
         h('span', { class: info.same ? 'md-same' : 'note', text: info.same ? t('moAllSame') : !f || f.f === null ? t('moNoGraph') : t('moDiffer', { f: pct(f.f) }) })),
       sentenceLine(S.desc.doc.sents[i]?.index ?? i + 1, g?.tokens, S.desc.doc.sents[i]?.text),
       info.same ? null : legend(now),
       info.same ? null : showSame(h('div', { class: 'md-cols', style: `--annotators:${d.names.length}` }, mainColumn(now, i, g, d), d.names.map((n) => annotatorColumn(now, d, n))))),
+    divider(el),
     h('div', { class: 'md-lower' },
       info.same ? null : changesBlock(now, i, items, away),
       info.same ? null : h('div', { class: `row md-doc-left${docLeft ? ' warn' : ' note'}` }, h('span', { text: t(docLeft ? 'moDocLeft' : 'moDocNone', { n: docLeft }) }),
