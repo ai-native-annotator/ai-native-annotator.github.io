@@ -7,7 +7,7 @@
  *   below    every document-level relation of the new version, a pane each for temporal,
  *            coreference and modal, in the order of the sentences. Each end is its variable and
  *            the words it stands for. A relation the annotators all have is a plain row; a place
- *            they differ in is decided right there, as in a sentence (sentence.js changeItem)
+ *            they differ in is decided right there, as in a sentence (sentence.js placeCard)
  *
  * Pointing at a relation, or at any variable, marks its words in the text and brings them into
  * view; pointing at a word marks the relations it is in.
@@ -21,10 +21,9 @@ import { articleView } from '../../components/text-view.js';
 import { t, tOr } from '../../i18n/index.js';
 import { ui, session, seedOf, closedOf, differing, again } from './state.js';
 import { allGraphs } from './work.js';
-import { changeItem, setNodes, lightWords } from './sentence.js';
+import { placeCard, byPlace, isDocument, closeSettled, noteOwn, setNodes, lightWords } from './sentence.js';
 
 const GROUPS = ['temporal', 'coref', 'modal'];
-const DOCUMENT = ['document', 'document-label'];
 
 /** Sentence i alone. */
 function go(i) {
@@ -37,13 +36,20 @@ function go(i) {
 async function differences(s, key) {
   if (ui.whole?.key === key) return ui.whole.per;
   const per = {};
+  const was = JSON.stringify(s.closed || {});
+  const graphs = await allGraphs();
   for (const i of differing().filter((k) => s.taken[k])) {
-    const d = await py('iaa_overview', { i, closed: Object.keys(closedOf(s, i)), seed: seedOf(s, i) });
+    // (what the moderator's own change of a sentence made different is their decision: sentence.js noteOwn)
+    noteOwn(i, graphs[i], await py('iaa_keys', { i, base: seedOf(s, i) }));
+    const d = await py('iaa_overview', { i, closed: Object.keys(closedOf(session(), i)), seed: seedOf(s, i) });
     const base = seedOf(s, i);
     // (a difference only the seed has is a place decided otherwise than the seed reads it)
-    per[i] = d.items.filter((x) => DOCUMENT.includes(x.kind) && x.who.some((w) => w !== base));
+    per[i] = d.items.filter((x) => isDocument(x) && x.who.some((w) => w !== base));
+    closeSettled(i, per[i]);
   }
   ui.whole = { key, per };
+  // (what was closed on the way is counted, and drawn, in another round)
+  if (JSON.stringify(session().closed || {}) !== was) setTimeout(again);
   return per;
 }
 
@@ -64,19 +70,20 @@ export async function drawDocument(el) {
   const { el: article, byVar, nodesAt } = articleView(graphs, go);
   setNodes(byVar);
   const now = session();
+  const names = h('span', { class: 'note md-legend' }, now.annotators.map((a, k) => h('span', { class: `md-legend-who who-c${k + 1}` }, a.name, h('sup', { class: `who who-${k + 1}`, text: String(k + 1) }), ' ')));
   const text = (v) => wordsOf(byVar.get(v)) || byVar.get(v)?.concept || '';
   const conceptOf = (v) => byVar.get(v)?.concept;
   let open = 0;
 
-  /** A place the annotators differ in, at its two ends; decided as in a sentence. */
-  const differing_ = (i, it) => {
-    const [, a, b] = it.at;
-    const how = closedOf(now, i)[it.key];
-    if (!how) open += 1;
+  /** A place the annotators differ in (its readings: `group`), at its two ends; decided as in a sentence. */
+  const differing_ = (i, group) => {
+    const [, a, b] = group[0].at;
+    const done = group.every((x) => closedOf(now, i)[x.key]);
+    if (!done) open += 1;
     const where = h('span', { class: 'md-where md-rel-ends' }, endChip(a, text(a), i + 1), h('span', { class: 'note', text: '→' }), endChip(b, text(b), i + 1));
-    const row = h('div', { class: `fx-rel md-rel-diff${how ? ' closed' : ''}`, 'data-a': a, 'data-b': b, 'data-s': i + 1 },
+    const row = h('div', { class: `fx-rel md-rel-diff${done ? ' closed' : ''}`, 'data-a': a, 'data-b': b, 'data-s': i + 1 },
       h('button', { class: 'btn sm link fx-rel-at', title: t('fxGoSent', { n: i + 1 }), text: t('fxOtherSent', { n: i + 1 }), onclick: () => go(i) }),
-      h('ul', { class: 'md-change-list' }, changeItem(now, i, it, where)));
+      h('ul', { class: 'md-change-list' }, placeCard(now, i, group, where)));
     row.addEventListener('mouseenter', () => lightWords([a, b]));
     row.addEventListener('mouseleave', () => lightWords([]));
     return row;
@@ -87,15 +94,15 @@ export async function drawDocument(el) {
     let left = 0;
     const rows = graphs.flatMap((g, i) => {
       if (!g) return [];
-      const items = (per[i] || []).filter((x) => x.at[0] === group);
-      const at = (r) => items.find((x) => x.base !== null && x.at[1] === r.a && x.at[2] === r.b && x.base === `:${r.rel}`);
+      const places = byPlace((per[i] || []).filter((x) => x.at[0] === group));
+      const at = (r) => places.find(([x]) => x.base !== null && x.at[1] === r.a && x.at[2] === r.b && x.base === `:${r.rel}`);
       const mine = g.doc.filter((r) => r.group === group);
       count += mine.length;
-      left += items.filter((x) => !closedOf(now, i)[x.key]).length;
+      left += places.filter((p) => p.some((x) => !closedOf(now, i)[x.key])).length;
       return [
         ...mine.map((r) => (at(r) ? differing_(i, at(r)) : relationRow(r, g.index, { edit: false, here: null, onHover: lightWords, onJump: go, conceptOf }))),
-        // what only another annotator has there
-        ...items.filter((x) => x.base === null).map((x) => differing_(i, x)),
+        // what only other annotators have there
+        ...places.filter(([x]) => x.base === null).map((p) => differing_(i, p)),
       ];
     });
     return h('div', { class: 'fx-rel-group', 'data-group': group },
@@ -133,7 +140,7 @@ export async function drawDocument(el) {
   clear(el,
     h('div', { class: 'fx-top' }, h('div', { class: 'fx-title' }, h('strong', { text: t('moWhole') }),
       h('span', { class: open ? 'warn md-whole-left' : 'note md-whole-left', text: t(open ? 'moWholeNote' : 'moWholeDone', { rels: total, n: open }) }),
-      h('span', { class: 'grow' }), h('label', { class: 'fx-show' }, showVars, t('moShowVars')))),
+      h('span', { class: 'grow' }), names, h('label', { class: 'fx-show' }, showVars, t('moShowVars')))),
     ui.busy ? loading(ui.busy, { sm: true }) : null,
     article, below);
   [...el.querySelectorAll('.fx-article, .fx-rel-rows')].forEach((x, k) => { x.scrollTop = was[k] || 0; });

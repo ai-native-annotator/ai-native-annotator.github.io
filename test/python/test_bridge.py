@@ -693,6 +693,10 @@ class Comparison(unittest.TestCase):
         self.assertEqual({(it["kind"], tuple(it["same"])) for it in ov["items"]}, {("concept", ("ann",)), ("document-label", ("ann",))})
         opened = lambda o: {x["t"] for part in ("lines", "doc_lines") for ln in o[part] for x in ln if x.get("o")}  # noqa: E731
         self.assertEqual(opened(ov), {"thing", "event", ":same-entity", ":subset-of"})
+        # a marked part of the graph says which difference it is of, and each difference its place
+        at = ov["items"].index(next(it for it in ov["items"] if it["kind"] == "concept"))
+        self.assertEqual({x["t"]: x.get("i") for ln in ov["lines"] for x in ln if x.get("m")}, {"thing": [at], "event": [at]})
+        self.assertEqual(len({it["place"] for it in ov["items"]}), 2)
         # ben's concept taken: now ann is the one who differs there, and ben's label is still not taken
         concept = next(it for it in ov["items"] if it["kind"] == "concept")
         call("apply_changes", i=1, name="global_change", changes=concept["changes"])

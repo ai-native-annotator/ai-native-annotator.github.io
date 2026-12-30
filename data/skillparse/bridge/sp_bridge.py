@@ -148,6 +148,7 @@ class Session:
 
           names        the annotators
           items        every difference an annotator has from it, each once: bridge/iaa.py `changes` items with
+                       `place` (differences at one place are readings of the same thing),
                        `who` (the annotators that have this other value there) and `same` (the
                        annotators that have what the version has there)
           text         {annotator: their own annotation of the sentence, {graph, document}}
@@ -155,7 +156,7 @@ class Session:
                        (preview_changes), with all those differences tried on it at once: a part
                        marked "del" is in the version and not in every annotator's, a part marked
                        "add" or "chg" is what an annotator has and it has not; the rest all of
-                       them share. A marked part of a place not decided yet has "o": True. None
+                       them share. A marked part of the graph has "i": which of `items` it is of. A marked part of a place not decided yet has "o": True. None
                        when nothing differs
         """
         import iaa
@@ -189,7 +190,8 @@ class Session:
                         seen.add(text)
                         ops.setdefault(it["key"], []).append(json.loads(text))
         for it in items:
-            it["same"] = [n for n in cmp_.names if n not in differ[iaa.place_of(it)]]
+            it["place"] = iaa.place_of(it)
+            it["same"] = [n for n in cmp_.names if n not in differ[it["place"]]]
 
         def preview(keys):
             todo = [c for key in keys for c in ops.get(key, [])]
@@ -215,6 +217,28 @@ class Session:
                     for x in ln:
                         if x.get("m"):
                             x["o"] = True
+            # whose a marked part of the graph is: each difference tried by itself marks its own parts,
+            # and a part of the whole picture is the difference's that marks the same ("i": the
+            # differences' places in `items`)
+            text = lambda ln: "".join(x["t"] for x in ln)  # noqa: E731
+            solo = {}
+            for n, it in enumerate(items):
+                sv = None if it["kind"].startswith("document") else preview([it["key"]])
+                rows = [ln for ln in (sv or {}).get("lines") or [] if any(x.get("m") for x in ln)]
+                if rows:
+                    solo[n] = ({text(ln) for ln in rows}, {(x["m"], x["t"].strip()) for ln in rows for x in ln if x.get("m")})
+            for ln in pv.get("lines") or []:
+                whole = text(ln)
+                words = set(re.split(r"[^\w-]+", whole))
+                exact = [n for n, (rows, _) in solo.items() if whole in rows]
+                for x in ln:
+                    if not x.get("m"):
+                        continue
+                    cand = exact if len(exact) == 1 else [n for n, (_, segs) in solo.items() if (x["m"], x["t"].strip()) in segs]
+                    if len(cand) > 1:
+                        cand = [n for n in cand if n in exact] or [n for n in cand if any(str(v) in words for v in items[n]["at"])] or cand
+                    if cand:
+                        x["i"] = cand
         return {"names": list(cmp_.names), "items": items, "text": {name: per[name]["text"] for name in cmp_.names},
                 "lines": pv and pv.get("lines"), "doc_lines": pv and pv.get("doc_lines")}
 

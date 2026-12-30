@@ -22,7 +22,7 @@ import { h, clear, toast, download, loading, composing, extLink } from '../../in
 import { S, selectItem, sentenceGraph } from '../../state/session.js';
 import { runPanel, applyPanel, applyBySentence } from '../../state/panel.js';
 import { py } from '../../infra/py.js';
-import { changeLine, changeList, markedLines } from '../../components/change-line.js';
+import { changeLine, changeList } from '../../components/change-line.js';
 import { setMode } from '../../state/modes.js';
 import { sentenceLine, lightVars, refVars } from '../../components/text-view.js';
 import { t } from '../../i18n/index.js';
@@ -59,10 +59,26 @@ function refuse(i, items, redraw = true) {
   if (redraw) again();
 }
 
+/** A place is decided: whatever other reading of it is still listed afterwards is not asked about. */
+function settle(i, items) {
+  update((s) => { s.settled = s.settled || {}; s.settled[i] = { ...(s.settled[i] || {}), ...Object.fromEntries(items.map((x) => [x.place, true])) }; });
+}
+
+/**
+ * The readings of the places already decided (`settle`) that are still listed are closed: with
+ * three annotators, the reading taken at a place leaves the third one's as a difference.
+ */
+export function closeSettled(i, items) {
+  const s = session();
+  const todo = items.filter((x) => s.settled?.[i]?.[x.place] && !closedOf(s, i)[x.key]);
+  if (todo.length) update((x) => { x.closed = x.closed || {}; x.closed[i] = { ...(x.closed[i] || {}), ...Object.fromEntries(todo.map((it) => [it.key, 'refused'])) }; });
+}
+
 /** Every open place decided as one annotator has it: their readings taken, and the places they share with the version kept. */
 async function useAll(i, name, open) {
   if (busy()) return;
   const theirs = open.filter((x) => x.who.includes(name) && x.changes.length);
+  settle(i, [...theirs, ...open.filter((x) => x.same.includes(name))]);
   refuse(i, open.filter((x) => x.same.includes(name)), !theirs.length);
   if (theirs.length) await accept(i, theirs);
 }
@@ -70,9 +86,9 @@ async function useAll(i, name, open) {
 /** Whose a reading is: the annotators who have it, or (nobody has it any more) the version as it now is. */
 const whoHas = (names) => (names?.length ? names.join(', ') : t('moNow'));
 
-/** A decision taken back: the difference is open again. */
-function reopen(i, key) {
-  update((s) => { if (s.closed?.[i]) delete s.closed[i][key]; });
+/** A decision taken back: the place is open again. */
+function reopen(i, group) {
+  update((s) => { for (const it of group) { if (s.closed?.[i]) delete s.closed[i][it.key]; if (s.settled?.[i]) delete s.settled[i][it.place]; } });
   again();
 }
 
@@ -136,6 +152,8 @@ function ownBox(i, it, hint) {
 
 // ------------------------------------------------------------------ what is shown
 
+// the node pointed at marked in every graph on screen (set by showSame, while the graphs are shown)
+let markSame = null;
 // the nodes of the whole document (Map variable -> node), for the words a variable stands for
 let nodes = new Map();
 /** The words of these variables marked in the text on screen. */
@@ -150,54 +168,77 @@ function lightItem(it, on) {
   document.querySelectorAll('.md-main .md-line').forEach((ln) => {
     ln.classList.toggle('lit', on && ln.textContent.split(/[^\w-]+/).some((w) => vars.has(w)));
   });
+  const node = it.at.find((v) => nodes.has(v));
+  if (node || !on) markSame?.(on ? node : null);
   lightWords(on ? [...vars] : []);
 }
 
-/** One place the annotators read differently: each reading with whose it is, and the ways to decide it (one of them, or in one's own words). */
-export function changeItem(s, i, it, where = null) {
-  const other = it.who.join(', ');
-  const kept = whoHas(it.same);
-  const reading = (cls, who, x) => h('span', { class: `md-reading ${cls}` }, h('span', { class: 'md-by', text: who }), side(x));
-  const how = closedOf(s, i)[it.key];
-  const hint = ui.hint?.i === i && ui.hint.key === it.key ? ui.hint : null;
-  const note = s.notes?.[i]?.[it.key];
-  const side = (x) => h('span', { class: x === null || x === undefined ? 'note' : '', text: x ?? t('moNothing') });
-  return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': it.kind, onmouseenter: () => lightItem(it, true), onmouseleave: () => lightItem(it, false) },
-    h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }),
-      where || (it.where ? h('span', { class: 'md-where', text: it.where }) : null),
-      reading('md-old', kept, it.base), h('span', { class: 'note', text: '｜' }), reading('md-new', other, it.other)),
-    it.changes.length ? glossed(h('div', { class: 'change-list md-ops' }, it.changes.map((c) => h('div', { class: 'change-op note', text: changeLine(c) })))) : null,
-    it.why ? h('div', { class: 'warn md-why', text: t('moByHand', { why: it.why }) }) : null,
-    it.problem && !how ? h('div', { class: 'warn md-why', text: t('fxCannot', { why: it.problem }) }) : null,
-    note && !how ? h('div', { class: 'warn md-why md-model-note', text: t(note.how === 'failed' ? 'moModelFailed' : 'moModelNeither', { why: note.why, should: note.should || '–' }) }) : null,
-    how ? h('div', { class: 'row' }, h('span', { class: 'md-how', text: t(how === 'own' ? 'moOwn' : how === 'model' ? 'moByModel' : 'moRefused', { who: kept }) }),
-      h('button', { class: 'btn sm link md-reopen', text: t('moReopen'), onclick: () => reopen(i, it.key) }))
-      : h('div', { class: 'row md-acts' },
-        h('button', { class: 'btn sm md-refuse', disabled: busy(), text: t(it.same.length ? 'moUse' : 'moKeepNow', { who: kept }), onclick: () => refuse(i, [it]) }),
-        h('button', { class: 'btn sm md-accept', disabled: busy() || !it.changes.length, text: t('moUse', { who: other }), onclick: () => accept(i, [it]) }),
-        h('button', { class: 'btn sm md-own', disabled: busy(), text: t('moOwnWords'), onclick: () => { ui.hint = { i, key: it.key, text: '', busy: false, proposal: null, err: '' }; again(); } })),
-    hint ? ownBox(i, it, hint) : null);
+/** An annotator's number (1, 2, 3 ...), by which their readings are marked and coloured everywhere. */
+const numOf = (s, name) => s.annotators.findIndex((a) => a.name === name) + 1;
+/** Whose a reading is, as small numbers after it (each in its annotator's colour, its name in the title). */
+const whoMarks = (s, names) => (names || []).map((n) => h('sup', { class: `who who-${numOf(s, n)}`, title: n, text: String(numOf(s, n)) }));
+
+/**
+ * One place the annotators read differently (`group`: the differences at it, a reading each):
+ * every reading is a button that says the reading itself and whose it is; clicking one decides
+ * the place so. It can also be decided in one's own words.
+ */
+export function placeCard(s, i, group, where = null) {
+  const [first] = group;
+  const closed = closedOf(s, i);
+  const open = group.filter((x) => !closed[x.key]);
+  const how = open.length ? null : closed[first.key];
+  const hint = ui.hint?.i === i && group.some((x) => x.key === ui.hint.key) ? ui.hint : null;
+  const pick = (cls, names, value, { onclick, disabled = false, title = '' }) => h('button', { class: `md-pick ${cls}${names.length ? ` who-b${numOf(s, names[0])}` : ''}`, disabled, title, onclick },
+    h('span', { class: value === null || value === undefined ? 'md-pick-value note' : 'md-pick-value', text: value ?? t('moNothing') }), whoMarks(s, names));
+  const taken = (it) => { settle(i, group); accept(i, [it]); };
+  const kept = () => { settle(i, group); refuse(i, open); };
+  return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': first.kind, onmouseenter: () => lightItem(first, true), onmouseleave: () => lightItem(first, false) },
+    h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${first.kind}`) }),
+      where || h('span', { class: 'md-where' }, h('span', { class: 'md-where-vars', text: first.at.filter((v) => nodes.has(v)).join(' → ') }), ' ', first.where || '')),
+    h('div', { class: 'md-picks' },
+      pick(`md-refuse${how ? ' chosen' : ''}`, first.same, first.base, { onclick: kept, disabled: busy() || Boolean(how), title: t(first.same.length ? 'moPickSame' : 'moPickNow', { who: first.same.join(', ') }) }),
+      (how ? group : open).map((it) => pick('md-accept', it.who, it.other, { onclick: () => taken(it), disabled: busy() || Boolean(how) || !it.changes.length,
+        title: it.changes.length ? `${it.who.join(', ')}: ${it.changes.map(changeLine).join(' · ')}` : it.why || '' })),
+      how ? null : h('button', { class: 'md-pick md-own', disabled: busy(), text: t('moOwnWords'), onclick: () => { ui.hint = { i, key: first.key, text: '', busy: false, proposal: null, err: '' }; again(); } })),
+    open.map((it) => [
+      it.why ? h('div', { class: 'warn md-why', text: t('moByHand', { why: it.why }) }) : null,
+      it.problem ? h('div', { class: 'warn md-why', text: t('fxCannot', { why: it.problem }) }) : null,
+      s.notes?.[i]?.[it.key] ? h('div', { class: 'warn md-why md-model-note', text: t(s.notes[i][it.key].how === 'failed' ? 'moModelFailed' : 'moModelNeither', { why: s.notes[i][it.key].why, should: s.notes[i][it.key].should || '–' }) }) : null]),
+    how ? h('div', { class: 'row' }, h('span', { class: 'md-how', text: t(how === 'own' ? 'moOwn' : how === 'model' ? 'moByModelSo' : 'moDecidedSo') }),
+      h('button', { class: 'btn sm link md-reopen', text: t('moReopen'), onclick: () => reopen(i, group) })) : null,
+    hint ? ownBox(i, group.find((x) => x.key === hint.key), hint) : null);
+}
+
+/** Whether a difference is of the document-level annotation. */
+export const isDocument = (it) => it.kind.startsWith('document');
+
+/** Differences by the place they are at, in the order they come. */
+export function byPlace(items) {
+  const groups = new Map();
+  for (const it of items) groups.set(it.place, [...(groups.get(it.place) || []), it]);
+  return [...groups.values()];
 }
 
 /** The places that differ: those still open (all decided as one annotator has them, if one likes), those decided, and those where the seed's reading was not taken. */
 function changesBlock(s, i, items, away) {
   const closed = closedOf(s, i);
   const open = items.filter((x) => !closed[x.key]);
-  const done = items.filter((x) => closed[x.key]);
+  const done = byPlace(items).filter((g) => g.every((x) => closed[x.key]));
   const names = s.annotators.map((a) => a.name);
   const forAll = (n) => open.filter((x) => (x.who.includes(n) && x.changes.length) || x.same.includes(n)).length;
   const asked = (s.log?.[i] || []).length > 0;
   return h('section', { class: 'md-changes' },
     h('div', { class: 'row md-changes-head' },
-      h('h4', { class: 'fx-h', text: t('moChanges', { n: open.length }) }),
+      h('h4', { class: 'fx-h', text: t('moChanges', { n: byPlace(open).length }) }),
       h('span', { class: 'spacer' }),
       !asked && open.some((x) => x.changes.length) ? h('button', { class: 'btn sm primary md-auto', disabled: busy(), title: t('moAutoTitle'), text: t('moAuto'), onclick: () => adjudicate([i]) }) : null,
       asked ? h('button', { class: 'btn sm md-auto-again', disabled: busy(), title: t('moAutoAgainTitle'), text: t('moAutoAgain', { n: (s.rounds?.[i] || 1) + 1 }), onclick: () => adjudicateAgain(i) }) : null,
-      open.length > 1 ? names.map((n) => h('button', { class: 'btn sm md-use-all', 'data-who': n, disabled: busy() || !forAll(n), text: t('moUseAll', { who: n, n: forAll(n) }), onclick: () => useAll(i, n, open) })) : null),
-    open.length ? h('ul', { class: 'md-change-list' }, open.map((it) => changeItem(s, i, it)))
+      open.length > 1 ? names.map((n) => h('button', { class: 'btn sm md-use-all', 'data-who': n, disabled: busy() || !forAll(n), onclick: () => useAll(i, n, open) }, t('moUseAll', { who: n, n: forAll(n) }), whoMarks(s, [n]))) : null),
+    open.length ? h('ul', { class: 'md-change-list' }, byPlace(items).filter((g) => g.some((x) => !closed[x.key])).map((g) => placeCard(s, i, g)))
       : h('div', { class: 'md-same md-done', text: t(items.length ? 'moAllDecided' : 'moNoDifferences') }),
     done.length ? h('details', { class: 'md-closed', open: done.length < 4 }, h('summary', { text: t('moDecided', { n: done.length }) }),
-      h('ul', { class: 'md-change-list' }, done.map((it) => changeItem(s, i, it)))) : null,
+      h('ul', { class: 'md-change-list' }, byPlace(items).filter((g) => g.every((x) => closed[x.key])).map((g) => placeCard(s, i, g)))) : null,
     away.length ? h('details', { class: 'md-away' }, h('summary', { text: t('moAway', { who: seedOf(s, i), n: away.length }) }),
       h('ul', { class: 'md-change-list' }, away.map((it) => h('li', { class: 'md-was', 'data-kind': it.kind, onmouseenter: () => lightItem(it, true), onmouseleave: () => lightItem(it, false) },
         h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }), it.where ? h('span', { class: 'md-where', text: it.where }) : null,
@@ -206,35 +247,84 @@ function changesBlock(s, i, items, away) {
         h('div', { class: 'row md-acts' }, h('button', { class: 'btn sm md-back', disabled: busy() || !it.changes.length, text: t('moPutBack', { who: seedOf(s, i) }), onclick: () => accept(i, [it]) })))))) : null);
 }
 
-/** A sentence's graph, then its document-level annotation: every variable can be pointed at (its words are marked in the text), and those of the document level say what they stand for. */
-const twoParts = (graph, gap, doc) => [glossed(h('span', { class: 'md-graph-part' }, graph), false), gap, glossed(h('span', { class: 'md-doc-part' }, doc))];
-
 const AD = { del: 'ad-sug', add: 'ad-not', chg: 'ad-not' };
-// (a place not decided yet: the reading the version has for now, and the other one)
-const coloured = (list) => markedLines(list, { cls: (m, x) => (x.o ? (m === 'del' ? 'ad-open' : 'ad-open ad-alt') : AD[m] || ''), line: 'md-line' });
 const prLink = (who) => (who?.url ? extLink(who.url, who.number ? t('moOpenPr', { n: who.number }) : t('moBranch', { name: who.branch || who.name }), { class: 'note' }) : null);
 
-/** The main view: the new version's sentence now, in colours (shared; not decided yet; decided and in it; decided and not in it). */
+/**
+ * The new version's graph in colours. A place not decided yet has every reading written, each in
+ * the colour of the annotator who has it and followed by the numbers of those who do; a place
+ * decided is blue where the version has it and grey where it was not taken.
+ */
+function colouredGraph(s, lines, items) {
+  return lines.map((ln) => h('span', { class: `marked-line md-line${ln.some((x) => x.m) ? ' differs' : ''}` }, ln.map((x) => {
+    if (!x.m) return x.t;
+    const it = x.o && x.i?.length ? items[x.i[0]] : null;
+    if (!it) return h('span', { class: x.o ? 'ad-open' : AD[x.m] || '', text: x.t });
+    const reading = (names, text) => h('span', { class: `ad-open${names.length ? ` who-c${numOf(s, names[0])}` : ''}`, title: names.join(', ') }, text, whoMarks(s, names));
+    // a concept read in several ways: every reading is written, not only the one tried last
+    if (x.m === 'chg' && it.kind === 'concept') return items.filter((o) => o.place === it.place).map((o) => reading(o.who, o.other));
+    return reading(x.m === 'del' ? it.same : it.who, x.t);
+  })));
+}
+/** A graph's text, a line an element, every variable a place to point at. */
+const graphPart = (lines) => glossed(h('span', { class: 'md-graph-part' }, lines), false);
+const plainLines = (text) => String(text || '').split('\n').map((ln) => h('span', { class: 'md-line', text: ln }));
+
+/** The main view: the new version's sentence graph now, in colours (the document level is read in the whole document). */
 function mainColumn(s, i, g, ov) {
-  const text = twoParts(ov.lines ? coloured(ov.lines) : g?.penman || '', ov.lines ? '\n' : '\n\n',
-    ov.lines && ov.doc_lines ? coloured(ov.doc_lines) : ov.lines ? h('span', { class: 'md-line', text: g?.document || '' }) : g?.document || '');
   const only = h('input', { type: 'checkbox', class: 'md-only', checked: Boolean(ui.only) });
   only.addEventListener('change', () => { ui.only = only.checked; again(); });
-  return h('section', { class: 'md-col md-new-version md-main' },
+  return h('section', { class: 'md-col md-new-version' },
     h('header', { class: 'row' }, h('strong', { class: 'md-main-title', text: t((s.log?.[i] || []).length ? 'moMainModel' : 'moMain') }),
       s.taken[i]?.edited ? h('span', { class: 'note', text: t('moChanged') }) : null,
       h('span', { class: 'spacer' }), ov.lines ? h('label', { class: 'note md-only-label' }, only, t('moOnlyDiff')) : null),
-    h('pre', { class: `code md-text${ov.lines ? ' penman-preview' : ''}${ui.only ? ' only-diff' : ''}` }, text),
-    ov.lines ? h('div', { class: 'note md-legend' }, h('span', { text: t('moLegendShared') }), ' · ',
-      h('span', { class: 'ad-open', text: t('moLegendOpen', { who: seedOf(s, i) }) }), ' · ',
-      h('span', { class: 'ad-sug', text: t('moLegendSug') }), ' · ', h('span', { class: 'ad-not', text: t('moLegendNot') })) : null);
+    h('pre', { class: `code md-text${ov.lines ? ' penman-preview' : ''}${ui.only ? ' only-diff' : ''}` }, graphPart(ov.lines ? colouredGraph(s, ov.lines, ov.items) : plainLines(g?.penman))));
 }
 
-/** One annotator's own annotation of the sentence, read beside the new version (its nodes under the version's names where they correspond). */
+/** What the colours and the numbers mean, in a line above the graphs. */
+const legend = (s) => h('div', { class: 'note md-legend' }, s.annotators.map((a) => h('span', { class: `md-legend-who who-c${numOf(s, a.name)}` }, a.name, whoMarks(s, [a.name]), ' ')), ' · ',
+  h('span', { class: 'ad-open', text: t('moLegendOpen') }), ' · ', h('span', { class: 'ad-sug', text: t('moLegendSug') }), ' · ', h('span', { class: 'ad-not', text: t('moLegendNot') }),
+  ' · ', t('moPointNote'));
+
+/** One annotator's own graph of the sentence, read beside the new version (its nodes under the version's names where they correspond). */
 function annotatorColumn(s, ov, name) {
-  return h('section', { class: 'md-col md-other', 'data-who': name },
-    h('header', { class: 'row' }, h('strong', { class: 'md-who', text: name }), prLink(s.annotators.find((x) => x.name === name))),
-    h('pre', { class: 'code md-text' }, twoParts(ov.text[name]?.graph || '', '\n\n', ov.text[name]?.document || '')));
+  return h('section', { class: `md-col md-other who-t${numOf(s, name)}`, 'data-who': name },
+    h('header', { class: 'row' }, h('strong', { class: `md-who who-c${numOf(s, name)}` }, name, whoMarks(s, [name])), prLink(s.annotators.find((x) => x.name === name))),
+    h('pre', { class: 'code md-text' }, graphPart(plainLines(ov.text[name]?.graph))));
+}
+
+/**
+ * Pointing at a node in one graph shows the same node in the others: its line marked and brought
+ * into view in every column, and its words marked in the sentence. A line stands for the node
+ * written first in it.
+ */
+function showSame(cols) {
+  const mark = (v) => {
+    cols.querySelectorAll('.md-line.lit, .var-ref.same').forEach((x) => x.classList.remove('lit', 'same'));
+    if (!v) return;
+    for (const pre of cols.querySelectorAll('.md-text')) {
+      const refs = [...pre.querySelectorAll(`.var-ref[data-var="${CSS.escape(v)}"]`)];
+      refs.forEach((x) => x.classList.add('same'));
+      // (the line that writes the node: its variable is followed by its concept)
+      const def = refs.find((x) => /^\s*\//.test(x.nextSibling?.textContent || '')) || refs[0];
+      const line = def?.closest('.md-line');
+      if (!line) continue;
+      line.classList.add('lit');
+      if (pre.matches(':hover')) continue;
+      const r = def.getBoundingClientRect();
+      const b = pre.getBoundingClientRect();
+      if (r.top < b.top || r.bottom > b.bottom) pre.scrollTop += r.top - b.top - b.height / 3;
+      if (r.left < b.left || r.right > b.right) pre.scrollLeft += r.left - b.left - b.width / 3;
+    }
+  };
+  markSame = (v) => { if (cols.isConnected) mark(v); };
+  cols.addEventListener('mouseover', (e) => {
+    const v = e.target.closest?.('.var-ref')?.dataset.var || e.target.closest?.('.md-line')?.querySelector('.var-ref')?.dataset.var;
+    mark(v);
+    if (v) lightWords([v]);
+  });
+  cols.addEventListener('mouseleave', () => { mark(null); lightWords([]); });
+  return cols;
 }
 
 /** Everything decided for the document so far, as a file: for comparing a model's adjudication with a person's. */
@@ -340,9 +430,28 @@ function result(s, i, g, left) {
   const tk = s.taken[i];
   return h('section', { class: 'md-result' }, h('h4', { class: 'fx-h', text: t('moResult') }),
     h('div', { class: left ? 'warn' : 'md-decided', text: !tk ? t('moNoBase') : left ? t('moLeft', { n: left }) : t('moNoneLeft') }),
-    tk && g?.penman ? h('details', {}, h('summary', { text: 'UMR' }), h('pre', { class: 'code md-text' }, twoParts(g.penman, '\n\n', g.document || ''))) : null,
+    tk && g?.penman ? h('details', {}, h('summary', { text: 'UMR' }), h('pre', { class: 'code md-text' }, graphPart(plainLines(g.penman)))) : null,
     tk ? h('div', { class: 'row' }, h('button', { class: 'btn sm md-edit', text: t('moEdit'), onclick: () => { toast(t('moBack')); setMode('expert'); } }),
       h('button', { class: 'btn sm ghost md-restart', disabled: busy(), title: t('moRestartTitle'), text: t('moRestart'), onclick: () => restart(S.item) })) : null);
+}
+
+/**
+ * Sentence i looked at, as it is now (`g`; `keys`: its differences' keys, null when nothing
+ * differs): whether the moderator changed it since it was put in, and which differences were not
+ * there before they did. Those are their own decision, and are not asked about.
+ */
+export function noteOwn(i, g, keys) {
+  const s = session();
+  const mark = hash(resultText(g));
+  const tk = s.taken[i];
+  if (tk && tk.mark !== undefined && !tk.edited && mark !== tk.mark) update((x) => { x.taken[i].edited = true; });
+  if (!keys) return;
+  const known = s.known?.[i];
+  const own = known && known.mark !== mark ? keys.filter((k) => !known.keys.includes(k)) : [];
+  update((x) => {
+    x.known = { ...(x.known || {}), [i]: { mark, keys } };
+    if (own.length) x.closed = { ...(x.closed || {}), [i]: { ...Object.fromEntries(own.map((k) => [k, 'own'])), ...(x.closed?.[i] || {}) } };
+  });
 }
 
 export async function drawMain(el) {
@@ -358,20 +467,7 @@ export async function drawMain(el) {
         sentenceGraph(i).catch(() => null), differs ? py('iaa_keys', { i, base: seedOf(s, i) }) : []]);
       if (S.item !== i || S.mode !== 'moderate' || ui.view !== 'sentence') return;
       ui.detail = { key, d, g };
-      // the merged version's sentence is not what was put in any more: the moderator changed it
-      const mark = hash(resultText(g));
-      const tk = s.taken[i];
-      if (tk && tk.mark !== undefined && !tk.edited && mark !== tk.mark) update((x) => { x.taken[i].edited = true; });
-      // a difference that was not there before the moderator changed the sentence themselves (by
-      // hand, or in words of their own) is their decision: it is not asked about
-      const known = s.known?.[i];
-      const own = known && known.mark !== mark ? keys.filter((k) => !known.keys.includes(k)) : [];
-      if (differs) {
-        update((x) => {
-          x.known = { ...(x.known || {}), [i]: { mark, keys } };
-          if (own.length) x.closed = { ...(x.closed || {}), [i]: { ...Object.fromEntries(own.map((k) => [k, 'own'])), ...(x.closed?.[i] || {}) } };
-        });
-      }
+      noteOwn(i, g, differs ? keys : null);
     } catch (e) {
       clear(el, h('div', { class: 'err', text: e.message }));
       return;
@@ -381,12 +477,16 @@ export async function drawMain(el) {
   const graphs = await allGraphs();
   if (S.item !== i || S.mode !== 'moderate' || ui.view !== 'sentence' || ui.detail?.key !== key) return;
   setNodes(new Map(graphs.filter(Boolean).flatMap((x) => x.nodes.map((n) => [n.var, n]))));
+  // a difference only the seed has is a place decided otherwise than the seed reads it: it is not one to decide
+  const base = seedOf(session(), i);
+  const asked = d.items.filter((x) => x.who.some((w) => w !== base));
+  closeSettled(i, asked);
   const now = session();
   const closed = closedOf(now, i);
-  // a difference only the seed has is a place decided otherwise than the seed reads it: it is not one to decide
-  const base = seedOf(now, i);
-  const items = d.items.filter((x) => x.who.some((w) => w !== base));
-  const away = d.items.filter((x) => !items.includes(x));
+  // the document level is read and decided with the whole document: here only how many places it has left
+  const items = asked.filter((x) => !isDocument(x));
+  const docLeft = byPlace(asked.filter((x) => isDocument(x) && !closed[x.key])).length;
+  const away = d.items.filter((x) => !asked.includes(x) && !isDocument(x));
   const open = items.filter((x) => !closed[x.key]);
   // the changes still open, tried together on the sentence: drawn in colour; one that cannot be made says why
   const ops = open.flatMap((x) => x.changes.map((c) => ({ c, x })));
@@ -404,19 +504,25 @@ export async function drawMain(el) {
   const next = () => { const k = unsettled.find((x) => x > i) ?? unsettled.find((x) => x !== i); if (k !== undefined) selectItem(k); };
   const [a, b] = ordered(now, seedOf(now, i), other || seedOf(now, i));
   const f = ui.summary.pairs.find((p) => p.a === a && p.b === b)?.sentences[i];
-  const was = el.scrollTop;
-  clear(el, agreement(now),
-    h('div', { class: 'fx-title' }, h('strong', { text: t('moSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
-    sentenceLine(S.desc.doc.sents[i]?.index ?? i + 1, g?.tokens, S.desc.doc.sents[i]?.text),
-    h('div', { class: 'note md-point-note', text: t('moPointNote') }),
-    h('div', { class: info.same ? 'md-same' : 'note', text: info.same ? t('moAllSame') : !f || f.f === null ? t('moNoGraph') : t('moDiffer', { f: pct(f.f) }) }),
-    info.same ? null : h('div', { class: 'md-cols', style: `--annotators:${d.names.length}` }, mainColumn(now, i, g, d), d.names.map((n) => annotatorColumn(now, d, n))),
-    info.same ? null : changesBlock(now, i, items, away),
-    info.same ? null : decisions(now, i),
-    info.same ? null : reviewPoints(now, i),
-    info.same || !items.length ? null : remarks(now, i, unsettled),
-    result(now, i, g, info.same ? 0 : open.length),
-    h('div', { class: 'row md-nav' }, h('button', { class: 'btn', disabled: i === 0, text: t('moPrev'), onclick: () => selectItem(i - 1) }),
-      h('button', { class: 'btn primary md-next', text: t('moNext'), disabled: !unsettled.some((x) => x !== i), onclick: next })));
-  el.scrollTop = was;
+  const was = [...el.querySelectorAll(':scope > .md-upper, :scope > .md-lower, .md-cols .md-text')].map((x) => [x.scrollTop, x.scrollLeft]);
+  const toWhole = () => { ui.view = 'document'; again(); };
+  clear(el,
+    // above: the sentence and its graphs, each scrolling by itself; below: what there is to decide
+    h('div', { class: 'md-upper' }, agreement(now),
+      h('div', { class: 'fx-title' }, h('strong', { text: t('moSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` }),
+        h('span', { class: info.same ? 'md-same' : 'note', text: info.same ? t('moAllSame') : !f || f.f === null ? t('moNoGraph') : t('moDiffer', { f: pct(f.f) }) })),
+      sentenceLine(S.desc.doc.sents[i]?.index ?? i + 1, g?.tokens, S.desc.doc.sents[i]?.text),
+      info.same ? null : legend(now),
+      info.same ? null : showSame(h('div', { class: 'md-cols', style: `--annotators:${d.names.length}` }, mainColumn(now, i, g, d), d.names.map((n) => annotatorColumn(now, d, n))))),
+    h('div', { class: 'md-lower' },
+      info.same ? null : changesBlock(now, i, items, away),
+      info.same ? null : h('div', { class: `row md-doc-left${docLeft ? ' warn' : ' note'}` }, h('span', { text: t(docLeft ? 'moDocLeft' : 'moDocNone', { n: docLeft }) }),
+        h('button', { class: 'btn sm md-to-whole', text: t('moWholeBtn'), onclick: toWhole })),
+      info.same ? null : decisions(now, i),
+      info.same ? null : reviewPoints(now, i),
+      info.same || !items.length ? null : remarks(now, i, unsettled),
+      result(now, i, g, info.same ? 0 : byPlace(open).length),
+      h('div', { class: 'row md-nav' }, h('button', { class: 'btn', disabled: i === 0, text: t('moPrev'), onclick: () => selectItem(i - 1) }),
+        h('button', { class: 'btn primary md-next', text: t('moNext'), disabled: !unsettled.some((x) => x !== i), onclick: next }))));
+  [...el.querySelectorAll(':scope > .md-upper, :scope > .md-lower, .md-cols .md-text')].forEach((x, k) => { if (was[k]) [x.scrollTop, x.scrollLeft] = was[k]; });
 }

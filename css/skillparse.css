@@ -638,3 +638,41 @@ body.no-doc .workspace { display: grid; grid-template-columns: 1fr; }
 .md-main.whole .fx-article { flex: 0 1 auto; max-height: 42%; }
 .md-main.whole .fx-doc-below { flex: 1 1 0; }
 .md-rel-diff .md-kind, .md-rel-diff .md-ops { display: none; }
+
+/* moderate mode: an annotator's number and colour, the same wherever their reading is shown */
+:root { --who-1: #7c3aed; --who-2: #0f766e; --who-3: #be185d; --who-4: #4d7c0f; --who-5: #1d4ed8; --who-6: #92400e; }
+sup.who { font: 700 10px/1 var(--sans); margin-left: 1px; vertical-align: super; }
+.who-1, .who-c1 { color: var(--who-1); } .who-2, .who-c2 { color: var(--who-2); } .who-3, .who-c3 { color: var(--who-3); }
+.who-4, .who-c4 { color: var(--who-4); } .who-5, .who-c5 { color: var(--who-5); } .who-6, .who-c6 { color: var(--who-6); }
+.who-t1 { border-top: 3px solid var(--who-1); } .who-t2 { border-top: 3px solid var(--who-2); } .who-t3 { border-top: 3px solid var(--who-3); }
+.who-t4 { border-top: 3px solid var(--who-4); } .who-t5 { border-top: 3px solid var(--who-5); } .who-t6 { border-top: 3px solid var(--who-6); }
+.ad-open { font-weight: 600; margin-right: 3px; padding: 0 2px; }
+.ad-open[class*="who-c"] { background: color-mix(in srgb, var(--warn, #e0a030) 22%, transparent); }
+.md-legend-who { font-weight: 600; margin-right: 4px; }
+.md-text .var-ref.same { background: var(--hi-soft); box-shadow: 0 0 0 1px var(--hi); }
+/* a place to decide: every reading a button that says the reading itself */
+.md-picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.md-pick { font: 600 13.5px/1.35 var(--mono); padding: 9px 14px; min-width: 9em; max-width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); cursor: pointer; transition: background .12s, border-color .12s, box-shadow .12s; }
+.md-pick .md-pick-value.note { font-family: var(--sans); font-weight: 400; }
+.md-pick.who-b1 { border-color: color-mix(in srgb, var(--who-1) 45%, var(--line)); } .md-pick.who-b2 { border-color: color-mix(in srgb, var(--who-2) 45%, var(--line)); }
+.md-pick.who-b3 { border-color: color-mix(in srgb, var(--who-3) 45%, var(--line)); } .md-pick.who-b4 { border-color: color-mix(in srgb, var(--who-4) 45%, var(--line)); }
+.md-pick.who-b5 { border-color: color-mix(in srgb, var(--who-5) 45%, var(--line)); } .md-pick.who-b6 { border-color: color-mix(in srgb, var(--who-6) 45%, var(--line)); }
+.md-pick:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
+.md-pick:hover:not(:disabled) sup.who, .md-pick:hover:not(:disabled) .note { color: var(--accent-ink); }
+.md-pick:disabled { cursor: default; opacity: .55; }
+.md-pick.chosen, .md-pick.chosen:disabled { opacity: 1; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border-color: var(--accent); }
+.md-pick.md-own { font: 400 13px/1.35 var(--sans); min-width: 0; border-style: dashed; }
+/* one sentence: the graphs above and what there is to decide below scroll each by themselves */
+.md-main.split { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.md-upper { flex: 1.25 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 8px; }
+.md-upper > * { flex: 0 0 auto; }
+.md-upper > .md-cols { flex: 1 1 0; min-height: 0; }
+.md-upper .md-col { min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto; }
+.md-upper .md-col .md-text { overflow: auto; min-height: 0; }
+.md-upper .md-agreement { max-height: 30%; overflow: auto; }
+.md-lower { flex: 1 1 0; min-height: 0; overflow: auto; display: grid; gap: 10px; align-content: start; padding: 10px 14px 14px; border-top: 2px solid var(--line); background: var(--panel-2); }
+.md-doc-left { gap: 8px; align-items: center; }
+.md-where-vars { font: 400 11.5px var(--mono); color: var(--accent); }
+.md-upper .md-legend { font-size: 11.5px; }
+.md-rel-diff .md-pick { padding: 5px 10px; min-width: 0; font-size: 12.5px; }

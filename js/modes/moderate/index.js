@@ -95,8 +95,9 @@ function draw() {
   drawList(el.querySelector('.md-list'));
   const main = el.querySelector('.md-main');
   main.classList.toggle('whole', ui.view === 'document');
+  main.classList.toggle('split', ui.view !== 'document');
   if (ui.view === 'document') {
-    const sig = JSON.stringify(['document', S.doc, S.graphStamp, S.running > 0, ui.busy, s.closed, s.taken, s.notes,
+    const sig = JSON.stringify(['document', S.doc, S.graphStamp, S.running > 0, ui.busy, s.closed, s.settled, s.taken, s.notes,
       ui.hint && [ui.hint.i, ui.hint.key, ui.hint.busy, Boolean(ui.hint.proposal), ui.hint.err], getLang()]);
     if (sig !== ui.drawn || !main.childNodes.length) { ui.drawn = sig; drawDocument(main); }
     countPending();

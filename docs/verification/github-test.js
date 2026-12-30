@@ -289,27 +289,27 @@ function fakeGitHub() {
     cols.length === 3 && /^new:/.test(cols[0]) && /^alice:/.test(cols[1]) && /^bob:/.test(cols[2]) && new Set(cols.map((c) => c.split(':')[2])).size === 1
       && Number(cols[0].split(':')[1]) < Number(cols[1].split(':')[1]) && Number(cols[1].split(':')[1]) < Number(cols[2].split(':')[1])
       && !(await page.$('.md-base-all')) && !(await page.$('.md-use')) && !/蓝本/.test(await page.textContent('#focus'))
-      && /\(s2x \/ 它-01[\s\S]*:same-event/.test(await page.textContent('.md-other[data-who="alice"] .md-text'))
-      && /它们-01[\s\S]*:subset-of/.test(await page.textContent('.md-other[data-who="bob"] .md-text')), cols.join(' | '));
+      && /\(s2x \/ 它-01/.test(await page.textContent('.md-other[data-who="alice"] .md-text'))
+      && /它们-01/.test(await page.textContent('.md-other[data-who="bob"] .md-text'))
+      && !/:same-event|:subset-of|:temporal/.test(await page.textContent('.md-cols')), cols.join(' | '));
   const marks = await page.$$eval('.md-main .md-text [class^="ad-"]', (e) => e.map((x) => `${x.className}:${x.textContent}`));
-  check('in the new version what both have is plain, and a place not decided yet is amber: the reading it has for now, and the other one',
-    marks.includes('ad-open:它-01') && marks.includes('ad-open ad-alt:它们-01') && marks.includes('ad-open::same-event') && marks.includes('ad-open ad-alt::subset-of')
-      && !marks.some((m) => /^ad-(sug|not)/.test(m))
-      && /新的一份/.test(await page.textContent('.md-main-title')) && /黑色[\s\S]*橙色[\s\S]*alice[\s\S]*蓝色[\s\S]*灰色/.test(await page.textContent('.md-legend')), marks.join(' | '));
-  const changeRows = () => page.$$eval('.md-change:not(.closed)', (e) => e.map((x) => `${x.querySelector('.md-change-what').textContent} || ${x.querySelector('.md-ops')?.textContent || ''} || ${[...x.querySelectorAll('.md-acts button')].map((b) => b.textContent).join(',')}`));
+  check('in the new version what both have is plain; a place not decided yet has every reading, each in its annotator\'s colour and followed by their number',
+    marks.length === 2 && marks.includes('ad-open who-c1:它-011') && marks.includes('ad-open who-c2:它们-012')
+      && (await page.$$eval('.md-other header .md-who', (e) => e.map((x) => x.textContent).join())) === 'alice1,bob2'
+      && /新的一份/.test(await page.textContent('.md-main-title')) && /alice1[\s\S]*bob2[\s\S]*橙底[\s\S]*蓝色[\s\S]*灰色/.test(await page.textContent('.md-legend')), marks.join(' | '));
+  const changeRows = () => page.$$eval('.md-change:not(.closed)', (e) => e.map((x) => `${x.querySelector('.md-change-what').textContent} || ${[...x.querySelectorAll('.md-pick')].map((b) => b.textContent).join(',')}`));
   const rows = await changeRows();
-  check('the places that differ are listed one by one, each reading with whose it is, and the ways to decide it: as one of them has it, or in one\'s own words',
-    rows.length === 2 && rows.some((r) => /^概念.*alice它-01｜bob它们-01 \|\| s2x \/ → 它们-01 \|\| 用 alice 的,用 bob 的,💬 用自己的话…$/.test(r))
-      && rows.some((r) => /^文档级关系的标签coref.*alice:same-event｜bob:subset-of \|\| coref: \(s1x「玳」 → :subset-of s2x「它」\)/.test(r))
-      && (await page.$$eval('.md-use-all', (e) => e.map((x) => x.textContent).join())) === '全部用 alice 的（2）,全部用 bob 的（2）', rows.join(' ## '));
-  // every variable can be pointed at, and those of the document level say what they stand for
-  await page.hover('.md-new-version .md-doc-part .var-ref[data-var="s1x"]');
-  check('in the document-level annotation every variable is followed by its words, and pointing at one marks its words in the sentence',
-    /s1x「玳」/.test(await page.textContent('.md-new-version .md-doc-part')) && /s1x「玳」/.test(await page.textContent('.md-other[data-who="bob"] .md-doc-part'))
-      && !(await page.$('.md-graph-part .var-gloss')) && (await page.$$eval('.md-main .fx-sentence .fx-tok', (e) => e.length)) > 1);
+  check('a place that differs is a card whose buttons are the readings themselves, each with whose it is, or one\'s own words; the document level is not shown in a sentence, only how many of its places are left',
+    rows.length === 1 && /^概念s2x 它-01「它」 \|\| 它-011,它们-012,💬 用自己的话…$/.test(rows[0])
+      && /文档级标注还有 1 处没定/.test(await page.textContent('.md-doc-left')) && !(await page.$('.md-doc-part')), rows.join(' ## '));
+  // pointing at a node shows the same node in every graph, and its words in the sentence
   await page.hover('.md-new-version .md-graph-part .var-ref[data-var="s2x"]');
   const litHere = await page.$$eval('.md-main .fx-tok.on', (e) => e.map((x) => x.textContent).join(''));
-  check('pointing at a variable of the graph marks its words in the sentence', litHere === '它', litHere);
+  const sameNode = await page.$$eval('.md-cols .md-col', (e) => e.map((x) => x.querySelector('.md-line.lit')?.textContent.trim() || '').join(' | '));
+  check('pointing at a node of one graph marks the same node in the other graphs, and its words in the sentence',
+    litHere === '它' && /^\(s2x \/ 它-011 它们-012 \| \(s2x \/ 它-01 \| \(s2x \/ 它们-01$/.test(sameNode), `${litHere} · ${sameNode}`);
+  const boxes = await page.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); const o = (q) => getComputedStyle(document.querySelector(q)).overflowY; return [r('.md-upper').bottom <= r('.md-lower').top + 1, o('.md-lower'), o('.md-cols .md-text'), getComputedStyle(document.querySelector('.md-main')).overflowY].join(); });
+  check('the graphs above and the places to decide below scroll each by themselves', boxes === 'true,auto,auto,hidden', boxes);
   // the whole document: the text above, every document-level relation below, differences decided there
   await page.click('.md-whole');
   await page.waitForSelector('.md-main.whole .fx-article .fx-art-row');
@@ -318,13 +318,13 @@ function fakeGitHub() {
   const litDoc = await page.$$eval('.fx-article .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`).join());
   check('the whole document: the text above; below, every sentence\'s temporal, coreference and modal relations in a pane each, the place that differs among them with both readings; pointing at it marks its words in the text',
     (await page.$$eval('.fx-article .fx-art-row', (e) => e.length)) === 3 && panes.length === 3 && panes.some((x) => /^coref:\d+:1$/.test(x)) && panes.filter((x) => /:0$/.test(x)).length === 2
-      && /alice:same-event｜bob:subset-of/.test(await page.textContent('.md-rel-diff')) && /s1x「玳」[\s\S]*s2x「它」/.test(await page.textContent('.md-rel-diff .md-rel-ends'))
+      && (await page.$$eval('.md-rel-diff .md-pick', (e) => e.map((x) => x.textContent).join())) === ':same-event1,:subset-of2,💬 用自己的话…' && /s1x「玳」[\s\S]*s2x「它」/.test(await page.textContent('.md-rel-diff .md-rel-ends'))
       && /1:玳/.test(litDoc) && /还有 1 处没定/.test(await page.textContent('.md-whole-left')), `${panes.join(' | ')} · ${litDoc}`);
   await page.click('.fx-article .fx-art-num >> nth=1');
   await page.waitForSelector('.md-main .md-cols');
   check('a sentence\'s number in the whole text goes back to that sentence', /第 2 句/.test(await page.textContent('.md-main .fx-title')) && !(await page.$('.md-main.whole')));
   check('while a change is open, merging waits', await page.evaluate(() => document.querySelector('.md-merge').disabled)
-    && /还有 1 句/.test(await page.getAttribute('.md-merge', 'title')) && /还有 2 处没定/.test(await page.textContent('.md-result')));
+    && /还有 1 句/.test(await page.getAttribute('.md-merge', 'title')) && /还有 1 处没定/.test(await page.textContent('.md-result')));
   await page.click('.md-ask');
   await page.waitForSelector('.md-remark-list li', { timeout: 60000 });
   await settled();
@@ -338,25 +338,27 @@ function fakeGitHub() {
   console.log('\n5. deciding each change, and merging');
   const merged2 = () => page.evaluate(async () => { const { py } = await import('./js/infra/py.js'); const g = await py('graph', { i: 1 }); return `${g.penman}\n${g.document}`; });
   await page.click('.md-change[data-kind="concept"] .md-accept');
-  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 1 && !document.querySelector('.md-change[data-kind="concept"]'), null, { timeout: 60000 });
+  await page.waitForFunction(() => !document.querySelector('.md-change:not(.closed)') && document.querySelector('.md-away'), null, { timeout: 60000 });
   await settled();
   const marks2 = await page.$$eval('.md-main .md-text [class^="ad-"]', (e) => e.map((x) => `${x.className}:${x.textContent}`));
   check('a reading taken is in the new version, and its place is decided: blue for what was taken, grey for what was not; the other place is still amber',
-    /\(s2x \/ 它们-01/.test(await merged2()) && /:same-event/.test(await merged2()) && /还有 1 处没定/.test(await page.textContent('.md-result'))
-      && marks2.includes('ad-sug:它们-01') && marks2.includes('ad-not:它-01') && marks2.includes('ad-open::same-event') && marks2.includes('ad-open ad-alt::subset-of')
+    /\(s2x \/ 它们-01/.test(await merged2()) && /:same-event/.test(await merged2()) && /还有 1 处没定/.test(await page.textContent('.md-doc-left'))
+      && marks2.includes('ad-sug:它们-01') && marks2.includes('ad-not:它-01') && marks2.length === 2
       && /已定、没有用 alice 的写法（1）/.test(await page.textContent('.md-away summary'))
       && /^1$/.test(await page.textContent('.md-list .md-left-n')), marks2.join(' | '));
-  await page.click('.md-change[data-kind="document-label"] .md-refuse');
-  await page.waitForSelector('.md-change.closed');
+  // the document level is decided in the whole document
+  await page.click('.md-whole');
+  await page.waitForSelector('.md-rel-diff .md-refuse');
+  await page.click('.md-rel-diff .md-refuse');
+  await page.waitForSelector('.md-rel-diff.closed');
   await page.waitForFunction(() => !document.querySelector('.md-merge').disabled);
-  check('a place decided for the reading the version already has changes nothing and is listed as decided; with nothing open the sentence is done, and merging is offered',
-    /定为 alice 的/.test(await page.textContent('.md-change.closed')) && /:same-event/.test(await merged2())
-      && !(await page.$('.md-main .md-text .ad-open'))
-      && (await page.getAttribute('.md-list .fx-sentences li >> nth=1', 'class')) === 'made' && /这一句每一处都定了/.test(await page.textContent('.md-changes')));
-  await page.click('.md-change.closed .md-reopen');
-  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 1 && document.querySelector('.md-merge').disabled);
+  check('a place decided for the reading the version already has changes nothing and is shown as decided, that reading marked; with nothing open the sentence is done, and merging is offered',
+    /已定成亮着的那种写法/.test(await page.textContent('.md-rel-diff.closed')) && /^:same-event1$/.test(await page.textContent('.md-rel-diff.closed .md-pick.chosen')) && /:same-event/.test(await merged2())
+      && (await page.getAttribute('.md-list .fx-sentences li >> nth=1', 'class')) === 'made' && /都定了/.test(await page.textContent('.md-whole-left')));
+  await page.click('.md-rel-diff.closed .md-reopen');
+  await page.waitForFunction(() => document.querySelectorAll('.md-rel-diff:not(.closed)').length === 1 && document.querySelector('.md-merge').disabled);
   check('a decision can be taken back: the difference is open again, and merging waits again', true);
-  await page.click('.md-change[data-kind="document-label"] .md-own');
+  await page.click('.md-rel-diff .md-own');
   await page.fill('.md-own-text', '这里按事件的 aspect 来定');
   const asked = calls.globalChange || 0;
   await page.press('.md-own-text', 'Enter');
@@ -365,27 +367,30 @@ function fakeGitHub() {
     calls.globalChange === asked + 1 && calls.globalHere[calls.globalHere.length - 1] === 2 && /aspect 改成 activity/.test(await page.textContent('.md-own-proposal'))
       && (await page.$$eval('.md-own-proposal .change-op', (e) => e.length)) === 2, await page.textContent('.md-own-proposal'));
   await page.click('.md-own-apply');
-  await page.waitForFunction(() => /自己定的/.test(document.querySelector('.md-change.closed')?.textContent || '') && !document.querySelector('.md-merge').disabled, null, { timeout: 60000 });
+  await page.waitForFunction(() => /自己定的/.test(document.querySelector('.md-rel-diff.closed')?.textContent || '') && !document.querySelector('.md-merge').disabled, null, { timeout: 60000 });
   await settled();
+  await page.click('.fx-article .fx-art-num >> nth=1');
+  await page.waitForSelector('.md-main .md-cols');
+  await page.waitForSelector('.md-change.closed');
   const ownDone = await page.$$eval('.md-change.closed', (e) => e.map((x) => `${x.dataset.kind}:${/自己定的/.test(x.textContent)}`));
   check('applied, it is in the merged version; the difference is decided, and so is what the moderator\'s own change now has differently from the other',
     /:aspect activity/.test(await merged2()) && /测试/.test(await merged2()) && !(await page.$('.md-own-box')) && !(await page.$('.md-change:not(.closed)'))
-      && ownDone.includes('document-label:true') && ownDone.includes('attribute:true') && ownDone.includes('node:true'), ownDone.join(' '));
+      && ownDone.includes('attribute:true') && ownDone.includes('node:true') && /在全文里看/.test(await page.textContent('.md-doc-left')), ownDone.join(' '));
   // the sentence started over: what was decided in it goes (asked first)
   page.once('dialog', (d) => d.accept());
   await page.click('.md-restart');
-  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 2 && !document.querySelector('.md-change.closed') && !document.querySelector('.md-away'), null, { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 1 && !document.querySelector('.md-change.closed') && !document.querySelector('.md-away') && /还有 1 处/.test(document.querySelector('.md-doc-left')?.textContent || ''), null, { timeout: 60000 });
   await settled();
   check('a sentence can be started over: it is as it was at the start, with every place open again',
-    /\(s2x \/ 它-01/.test(await merged2()) && /:same-event/.test(await merged2()) && !/测试/.test(await merged2()) && (await changeRows()).length === 2);
-  await page.click('.md-use-all[data-who="bob"]');
-  await page.waitForFunction(() => !document.querySelector('.md-change:not(.closed)') && !document.querySelector('.md-merge').disabled, null, { timeout: 60000 });
+    /\(s2x \/ 它-01/.test(await merged2()) && /:same-event/.test(await merged2()) && !/测试/.test(await merged2()) && (await changeRows()).length === 1);
+  await page.click('.md-change .md-accept');
+  await page.waitForFunction(() => !document.querySelector('.md-change:not(.closed)') && document.querySelector('.md-away'), null, { timeout: 60000 });
   await settled();
-  check('every open place can be decided as one annotator has it, at once',
-    /\(s2x \/ 它们-01/.test(await merged2()) && /:subset-of/.test(await merged2()) && /已定、没有用 alice 的写法（2）/.test(await page.textContent('.md-away summary')));
+  check('after starting over, a reading is taken again by its button',
+    /\(s2x \/ 它们-01/.test(await merged2()) && /已定、没有用 alice 的写法（1）/.test(await page.textContent('.md-away summary')));
   page.once('dialog', (d) => d.accept());
   await page.click('.md-restart');
-  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 2 && !document.querySelector('.md-away'), null, { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 1 && !document.querySelector('.md-away') && /还有 1 处/.test(document.querySelector('.md-doc-left')?.textContent || ''), null, { timeout: 60000 });
   await settled();
   // ---- a model adjudicates the sentence, stage by stage, and reviews it
   console.log('\n   a model adjudicates');
@@ -404,7 +409,7 @@ function fakeGitHub() {
     /\(s2x \/ 它们-01/.test(await merged2()) && /:same-event/.test(await merged2()) && logRows.length === 2
       && /^① 概念 \|.*\| bob: 它们-01 \| 测试：concept$/.test(logRows[0]) && /^⑤ 文档级关系 \|.*\| alice: :same-event \| 测试：document$/.test(logRows[1]), logRows.join(' ## '));
   check('nothing is left to decide: the place it kept is closed as decided by the model, and merging is offered',
-    (await changeRows()).length === 0 && /模型定的：用 alice 的/.test(await page.textContent('.md-change.closed')) && !(await page.evaluate(() => document.querySelector('.md-merge').disabled)));
+    (await changeRows()).length === 0 && /在全文里看/.test(await page.textContent('.md-doc-left')) && !(await page.evaluate(() => document.querySelector('.md-merge').disabled)));
   check('then it read the sentence once more and pointed out a place that may still be wrong; the list of sentences marks it',
     (calls.reviewed || []).length >= 1 && /测试：这里的 aspect 可能不对/.test(await page.textContent('.md-review .md-point')) && /建议：state/.test(await page.textContent('.md-review .md-point'))
       && !!(await page.$('.md-list .md-flag')), await page.textContent('.md-review'));
@@ -418,7 +423,7 @@ function fakeGitHub() {
   // (the sentence is started over for what follows: what was decided in it goes)
   page.once('dialog', (d) => d.accept());
   await page.click('.md-restart');
-  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 2 && !document.querySelector('.md-away'), null, { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelectorAll('.md-change:not(.closed)').length === 1 && !document.querySelector('.md-away') && /还有 1 处/.test(document.querySelector('.md-doc-left')?.textContent || ''), null, { timeout: 60000 });
   await settled();
   check('started over, the model\'s decisions and its review go with the rest', !(await page.$('.md-log')) && !(await page.$('.md-review .md-point')));
   await page.click('.md-result .md-edit');
@@ -436,10 +441,12 @@ function fakeGitHub() {
   const afterEdit = await changeRows();
   const byHand = await page.textContent('.md-change.closed');
   check('or the sentence is changed by hand in the expert mode: the merged version says so; what was changed is the moderator\'s decision, the rest is still to decide',
-    /已改过/.test(await page.textContent('.md-main header')) && /吃-01/.test(await merged2()) && /概念.*吃-01.*它们-01/.test(byHand) && /自己定的/.test(byHand)
-      && afterEdit.length === 1 && /^文档级关系的标签/.test(afterEdit[0]), `${byHand} ## ${afterEdit.join(' ## ')}`);
-  await page.click('.md-change[data-kind="document-label"] .md-refuse');
-  await page.waitForFunction(() => !document.querySelector('.md-merge').disabled && document.querySelectorAll('.md-change.closed').length === 2);
+    /已改过/.test(await page.textContent('.md-main header')) && /吃-01/.test(await merged2()) && /概念/.test(byHand) && /吃-01[\s\S]*它们-012/.test(byHand) && /自己定的/.test(byHand)
+      && afterEdit.length === 0 && /还有 1 处/.test(await page.textContent('.md-doc-left')), `${byHand} ## ${afterEdit.join(' ## ')}`);
+  await page.click('.md-to-whole');
+  await page.waitForSelector('.md-rel-diff .md-refuse');
+  await page.click('.md-rel-diff .md-refuse');
+  await page.waitForFunction(() => !document.querySelector('.md-merge').disabled && document.querySelector('.md-rel-diff.closed'));
   check('everything decided, the sentence is done and the merge is offered',
     (await page.getAttribute('.md-list .fx-sentences li >> nth=1', 'class')) === 'made' && /已定 3\/3 句/.test(await page.textContent('.md-list .fx-progress')));
   await page.click('.md-merge');
@@ -493,7 +500,7 @@ function fakeGitHub() {
   await page.waitForFunction(() => !/…/.test(document.querySelector('.md-list .fx-progress span')?.textContent || '…'), null, { timeout: 60000 });
   const again = await page.$$eval('.md-list .fx-sentences li', (e) => e.map((x) => x.className).join());
   check('after a reload the moderation is as it was left: its base, what was decided, and the merge',
-    again === 'seen,made,seen' && /pull request #3/.test(await page.textContent('.md-merged')) && (await page.$$eval('.md-change.closed', (e) => e.length)) === 2, again);
+    again === 'seen,made,seen' && /pull request #3/.test(await page.textContent('.md-merged')) && (await page.$$eval('.md-change.closed', (e) => e.length)) === 1 && /在全文里看/.test(await page.textContent('.md-doc-left')), again);
 
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -87,7 +87,7 @@ export async function restart(i) {
     if (r.errors.length) throw new Error(r.errors.map((e) => `#${e.index} ${e.error}`).join('; '));
     update((x) => {
       x.taken[i] = { from: name, agreed: ui.summary.sentences[i].same };
-      for (const k of ['closed', 'known', 'log', 'notes', 'points', 'reviews', 'rounds']) if (x[k]) delete x[k][i];
+      for (const k of ['closed', 'settled', 'known', 'log', 'notes', 'points', 'reviews', 'rounds']) if (x[k]) delete x[k][i];
     });
     await afterChange();
     await stamp([i, ...r.again]);
