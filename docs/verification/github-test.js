@@ -425,6 +425,19 @@ function fakeGitHub() {
       && /^① 概念 \|.*\| bob: 它们-01 \| 测试：concept$/.test(logRows[0]) && /^⑤ 文档级关系 \|.*\| alice: :same-event \| 测试：document$/.test(logRows[1]), logRows.join(' ## '));
   check('nothing is left to decide: the place it kept is closed as decided by the model, and merging is offered',
     (await changeRows()).length === 0 && /在全文里看/.test(await page.textContent('.md-doc-left')) && !(await page.evaluate(() => document.querySelector('.md-merge').disabled)));
+  // the reason is read at the place itself, and pointing at the place shows it in the graphs above
+  await page.click('.md-away > summary');
+  await page.hover('.md-away .md-was');
+  const whyHere = await page.textContent('.md-away .md-was .md-model-why');
+  const litAbove = await page.$$eval('.md-cols .md-col', (e) => e.map((x) => x.querySelector('.md-line.lit')?.textContent.trim() || '').join(' | '));
+  check('why the model decided a place so is written at that place, not only in the table; pointing at the place marks it in every graph above',
+    /的理由：测试：concept$/.test(whyHere) && /^\(s2x \/ [^|]*\| \(s2x \/ 它-01 \| \(s2x \/ 它们-01$/.test(litAbove) && !!(await page.$('.md-log')), `${whyHere} · ${litAbove}`);
+  await page.click('.md-to-whole');
+  await page.waitForSelector('.md-rel-diff.closed .md-model-why');
+  check('so is the reason for a place of the document level, in the whole document',
+    /的理由：测试：document$/.test(await page.textContent('.md-rel-diff.closed .md-model-why')) && /模型定的/.test(await page.textContent('.md-rel-diff.closed')));
+  await page.click('.fx-article .fx-art-num >> nth=1');
+  await page.waitForSelector('.md-main .md-cols');
   check('then it read the sentence once more and pointed out a place that may still be wrong; the list of sentences marks it',
     (calls.reviewed || []).length >= 1 && /测试：这里的 aspect 可能不对/.test(await page.textContent('.md-review .md-point')) && /建议：state/.test(await page.textContent('.md-review .md-point'))
       && !!(await page.$('.md-list .md-flag')), await page.textContent('.md-review'));

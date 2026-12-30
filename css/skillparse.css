@@ -683,3 +683,5 @@ sup.who { font: 700 10px/1 var(--sans); margin-left: 1px; vertical-align: super;
 .md-lower { border-top: 0; }
 .md-change.at { box-shadow: 0 0 0 2px var(--hi); background: var(--hi-soft); }
 .md-text .ad-open[data-place] { cursor: pointer; }
+.md-model-why { margin: 6px 0 2px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 6px 6px 0; font-size: 12.5px; line-height: 1.5; }
+.md-model-why-by { font-weight: 600; color: var(--accent); }

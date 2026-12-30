@@ -72,8 +72,16 @@ async function stage(i, name) {
   const keys = entries.filter((e) => decided.has(e.place.id)).flatMap((e) => e.place.options.flatMap((o) => o.keys));
   const after = decided.size ? await py('iaa_questions', { i, stage: name, base, closed: [] }).catch(() => ({ questions: [] })) : { questions: [] };
   keys.push(...after.questions.filter((x) => decided.has(x.id)).flatMap((x) => x.options.flatMap((o) => o.keys)));
+  // why the model decided a place so is kept with the place (under its name, and every key it has), to be read where it was decided
+  const reasons = {};
+  for (const e of entries.filter((x) => decided.has(x.place.id))) {
+    const value = e.entry.how === 'taken' ? e.option.value : e.entry.current;
+    const mine = [...e.place.options.flatMap((o) => o.keys), ...after.questions.filter((x) => x.id === e.place.id).flatMap((x) => x.options.flatMap((o) => o.keys))];
+    for (const k of [...mine, `@${e.place.id}`]) reasons[k] = { why: e.entry.why, value: value ?? null, who: e.entry.how === 'taken' ? e.option.who : e.entry.same, model: e.entry.model };
+  }
   update((s) => {
     s.closed = { ...(s.closed || {}), [i]: { ...Object.fromEntries(keys.map((k) => [k, 'model'])), ...(s.closed?.[i] || {}) } };
+    s.reasons = { ...(s.reasons || {}), [i]: { ...(s.reasons?.[i] || {}), ...reasons } };
     s.log = { ...(s.log || {}), [i]: [...(s.log?.[i] || []), ...entries.map((e) => e.entry)] };
     // a place nobody got right stays open, and says what the model said
     const notes = { ...(s.notes?.[i] || {}) };

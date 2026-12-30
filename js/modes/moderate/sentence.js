@@ -38,6 +38,8 @@ const busy = () => Boolean(ui.busy) || S.running > 0 || ui.asking !== null || Bo
 async function accept(i, items) {
   const changes = items.flatMap((x) => x.changes);
   if (!changes.length || busy()) return;
+  // (a person decides the place now: what the model said of it is not its reason any more)
+  update((x) => { for (const it of items) if (x.reasons?.[i]) { delete x.reasons[i][it.key]; delete x.reasons[i][`@${it.place}`]; } });
   ui.busy = t('moApplying');
   again();
   try {
@@ -88,7 +90,7 @@ const whoHas = (names) => (names?.length ? names.join(', ') : t('moNow'));
 
 /** A decision taken back: the place is open again. */
 function reopen(i, group) {
-  update((s) => { for (const it of group) { if (s.closed?.[i]) delete s.closed[i][it.key]; if (s.settled?.[i]) delete s.settled[i][it.place]; } });
+  update((s) => { for (const it of group) { if (s.closed?.[i]) delete s.closed[i][it.key]; if (s.settled?.[i]) delete s.settled[i][it.place]; if (s.reasons?.[i]) { delete s.reasons[i][it.key]; delete s.reasons[i][`@${it.place}`]; } } });
   again();
 }
 
@@ -205,9 +207,16 @@ export function placeCard(s, i, group, where = null) {
       it.why ? h('div', { class: 'warn md-why', text: t('moByHand', { why: it.why }) }) : null,
       it.problem ? h('div', { class: 'warn md-why', text: t('fxCannot', { why: it.problem }) }) : null,
       s.notes?.[i]?.[it.key] ? h('div', { class: 'warn md-why md-model-note', text: t(s.notes[i][it.key].how === 'failed' ? 'moModelFailed' : 'moModelNeither', { why: s.notes[i][it.key].why, should: s.notes[i][it.key].should || '–' }) }) : null]),
+    how === 'model' ? modelWhy(s, i, group) : null,
     how ? h('div', { class: 'row' }, h('span', { class: 'md-how', text: t(how === 'own' ? 'moOwn' : how === 'model' ? 'moByModelSo' : 'moDecidedSo') }),
       h('button', { class: 'btn sm link md-reopen', text: t('moReopen'), onclick: () => reopen(i, group) })) : null,
     hint ? ownBox(i, group.find((x) => x.key === hint.key), hint) : null);
+}
+
+/** Why the model decided a place the way it did, read at the place itself (adjudicate.js keeps it by the difference's key). */
+function modelWhy(s, i, items) {
+  const r = items.flatMap((x) => [s.reasons?.[i]?.[x.key], s.reasons?.[i]?.[`@${x.place}`]]).find((x) => x?.why);
+  return r ? h('div', { class: 'md-model-why' }, h('span', { class: 'md-model-why-by', text: t('moModelWhy', { model: r.model || t('moTheModel') }) }), r.why) : null;
 }
 
 /** Whether a difference is of the document-level annotation. */
@@ -244,6 +253,7 @@ function changesBlock(s, i, items, away) {
         h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }), it.where ? h('span', { class: 'md-where', text: it.where }) : null,
           h('span', { class: 'md-reading md-new' }, h('span', { class: 'md-by', text: whoHas(it.same) }), it.base ?? t('moNothing')), h('span', { class: 'note', text: '｜' }),
           h('span', { class: 'md-reading md-old' }, h('span', { class: 'md-by', text: it.who.join(', ') }), it.other ?? t('moNothing'))),
+        modelWhy(s, i, [it]),
         h('div', { class: 'row md-acts' }, h('button', { class: 'btn sm md-back', disabled: busy() || !it.changes.length, text: t('moPutBack', { who: seedOf(s, i) }), onclick: () => accept(i, [it]) })))))) : null);
 }
 
