@@ -1,4 +1,4 @@
-# SkillParse Workbench · SkillParse 标注工作台
+# CoAnnotate · 人机协作标注工作台
 
 Annotate UMR one step at a time in the browser: every step is one **skill** of a SkillParseUMR
 registry, a file you can read, edit and argue with; a person confirms, corrects or re-runs each step,

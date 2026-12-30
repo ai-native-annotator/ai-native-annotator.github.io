@@ -37,7 +37,7 @@ export default {
   fit: 'Fit width', noGraph: 'No graph for this sentence yet: run it in stage 1.', docRels: 'Document-level relations ({n})',
   umrNote: "This sentence's .umr (assembled by the output handler; one token per character in Chinese; filled-in alignments highlighted).",
   jevTitle: 'kind: jev: rules list the options, Jev answers closed questions', haikuTitle: 'kind: agent: the skill.md is the prompt, answered by the model chosen at the top (Haiku by default)', tabTools: 'Tool calls', noTools: 'No tool calls.', retried: 'The first answer was invalid and was retried',
-  title: 'SkillParse Workbench', skillset: 'Skills', document: 'Document', import: 'Import…', stop: 'Stop',
+  title: 'CoAnnotate', skillset: 'Skills', document: 'Document', import: 'Import…', stop: 'Stop',
   export: 'Export ▾', exportUmr: '.umr file (alignment filled in)', exportUmrRaw: '.umr file (alignment as produced)',
   docNodes: 'Nodes to point at: {n} in this sentence, {m} in the earlier ones (use the ids on the left when editing)', docEarlier: 'Earlier sentences',
   timerTitle: 'Time spent on sentence {n} in the {wave} stage (counted while the page is in front)', timerPaused: 'paused: the page is not in front',

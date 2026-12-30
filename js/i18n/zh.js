@@ -37,7 +37,7 @@ export default {
   fit: '适应宽度', noGraph: '这一句还没有图：在阶段 1 运行这一句。', docRels: '文档级关系（{n}）',
   umrNote: '这一句的 .umr（output handler 拼出；单字编号；自动补齐的 alignment 标黄）。',
   jevTitle: 'kind: jev：规则列选项，Jev 回答封闭问题', haikuTitle: 'kind: agent：skill.md 作为提示词交给顶部所选的模型（默认 Haiku）', tabTools: '工具调用', noTools: '没有工具调用。', retried: '第一次的回答不合格，已重试',
-  title: 'SkillParse 工作台', skillset: 'Skill', document: '文档', import: '导入…', stop: '停止',
+  title: 'CoAnnotate', skillset: 'Skill', document: '文档', import: '导入…', stop: '停止',
   export: '导出 ▾', exportUmr: '.umr 文件（自动补齐 alignment）', exportUmrRaw: '.umr 文件（alignment 保持原样）',
   docNodes: '可以指向的节点：这一句 {n} 个，前面几句 {m} 个（直接修改时用左边的编号）', docEarlier: '前面几句',
   timerTitle: '第 {n} 句在 {wave} 阶段花的时间（页面在前台时计时）', timerPaused: '暂停：页面不在前台',
