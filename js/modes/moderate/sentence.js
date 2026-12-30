@@ -24,10 +24,11 @@ import { runPanel, applyPanel, applyBySentence } from '../../state/panel.js';
 import { py } from '../../infra/py.js';
 import { changeLine, changeList, markedLines } from '../../components/change-line.js';
 import { setMode } from '../../state/modes.js';
+import { sentenceLine, lightVars, refVars } from '../../components/text-view.js';
 import { t } from '../../i18n/index.js';
 import { ui, session, update, SCORES, COMPARE, CHANGE, pct, total, hash, resultText, seedOf, othersOf, otherOf, closedOf, ordered, differing, pendingAt, again } from './state.js';
 import { adjudicate, adjudicateAgain, reviewAgain, dismiss } from './adjudicate.js';
-import { restart } from './work.js';
+import { restart, allGraphs } from './work.js';
 
 const busy = () => Boolean(ui.busy) || S.running > 0 || ui.asking !== null || Boolean(ui.hint?.busy);
 
@@ -135,16 +136,25 @@ function ownBox(i, it, hint) {
 
 // ------------------------------------------------------------------ what is shown
 
-/** Pointing at a difference marks the lines of the main view that name its nodes. */
+// the nodes of the whole document (Map variable -> node), for the words a variable stands for
+let nodes = new Map();
+/** The words of these variables marked in the text on screen. */
+export const lightWords = (vars) => lightVars(nodes)(vars);
+export const setNodes = (byVar) => { nodes = byVar; };
+/** The variables written in what is under `root` made places to point at, each with its words after it. */
+const glossed = (root, gloss = true) => refVars(root, nodes, { gloss, onHover: lightWords });
+
+/** Pointing at a difference marks the lines of the main view that name its nodes, and their words in the text. */
 function lightItem(it, on) {
-  const vars = new Set(it.changes.flatMap((c) => Object.values(c)).filter((v) => typeof v === 'string' && /^(s\d+\w*|new\d*-\S+)$/.test(v)));
+  const vars = new Set([...it.at, ...it.changes.flatMap((c) => Object.values(c))].filter((v) => typeof v === 'string' && /^(s\d+\w*|new\d*-\S+)$/.test(v)));
   document.querySelectorAll('.md-main .md-line').forEach((ln) => {
     ln.classList.toggle('lit', on && ln.textContent.split(/[^\w-]+/).some((w) => vars.has(w)));
   });
+  lightWords(on ? [...vars] : []);
 }
 
 /** One place the annotators read differently: each reading with whose it is, and the ways to decide it (one of them, or in one's own words). */
-function changeItem(s, i, it) {
+export function changeItem(s, i, it, where = null) {
   const other = it.who.join(', ');
   const kept = whoHas(it.same);
   const reading = (cls, who, x) => h('span', { class: `md-reading ${cls}` }, h('span', { class: 'md-by', text: who }), side(x));
@@ -154,9 +164,9 @@ function changeItem(s, i, it) {
   const side = (x) => h('span', { class: x === null || x === undefined ? 'note' : '', text: x ?? t('moNothing') });
   return h('li', { class: `md-change${how ? ' closed' : ''}`, 'data-kind': it.kind, onmouseenter: () => lightItem(it, true), onmouseleave: () => lightItem(it, false) },
     h('div', { class: 'md-change-what' }, h('span', { class: 'md-kind', text: t(`moKind.${it.kind}`) }),
-      it.where ? h('span', { class: 'md-where', text: it.where }) : null,
+      where || (it.where ? h('span', { class: 'md-where', text: it.where }) : null),
       reading('md-old', kept, it.base), h('span', { class: 'note', text: '｜' }), reading('md-new', other, it.other)),
-    it.changes.length ? h('div', { class: 'change-list md-ops' }, it.changes.map((c) => h('div', { class: 'change-op note', text: changeLine(c) }))) : null,
+    it.changes.length ? glossed(h('div', { class: 'change-list md-ops' }, it.changes.map((c) => h('div', { class: 'change-op note', text: changeLine(c) })))) : null,
     it.why ? h('div', { class: 'warn md-why', text: t('moByHand', { why: it.why }) }) : null,
     it.problem && !how ? h('div', { class: 'warn md-why', text: t('fxCannot', { why: it.problem }) }) : null,
     note && !how ? h('div', { class: 'warn md-why md-model-note', text: t(note.how === 'failed' ? 'moModelFailed' : 'moModelNeither', { why: note.why, should: note.should || '–' }) }) : null,
@@ -196,6 +206,9 @@ function changesBlock(s, i, items, away) {
         h('div', { class: 'row md-acts' }, h('button', { class: 'btn sm md-back', disabled: busy() || !it.changes.length, text: t('moPutBack', { who: seedOf(s, i) }), onclick: () => accept(i, [it]) })))))) : null);
 }
 
+/** A sentence's graph, then its document-level annotation: every variable can be pointed at (its words are marked in the text), and those of the document level say what they stand for. */
+const twoParts = (graph, gap, doc) => [glossed(h('span', { class: 'md-graph-part' }, graph), false), gap, glossed(h('span', { class: 'md-doc-part' }, doc))];
+
 const AD = { del: 'ad-sug', add: 'ad-not', chg: 'ad-not' };
 // (a place not decided yet: the reading the version has for now, and the other one)
 const coloured = (list) => markedLines(list, { cls: (m, x) => (x.o ? (m === 'del' ? 'ad-open' : 'ad-open ad-alt') : AD[m] || ''), line: 'md-line' });
@@ -203,8 +216,8 @@ const prLink = (who) => (who?.url ? extLink(who.url, who.number ? t('moOpenPr', 
 
 /** The main view: the new version's sentence now, in colours (shared; not decided yet; decided and in it; decided and not in it). */
 function mainColumn(s, i, g, ov) {
-  const text = ov.lines ? [coloured(ov.lines), '\n', ov.doc_lines ? coloured(ov.doc_lines) : h('span', { class: 'md-line', text: g?.document || '' })]
-    : `${g?.penman || ''}\n\n${g?.document || ''}`;
+  const text = twoParts(ov.lines ? coloured(ov.lines) : g?.penman || '', ov.lines ? '\n' : '\n\n',
+    ov.lines && ov.doc_lines ? coloured(ov.doc_lines) : ov.lines ? h('span', { class: 'md-line', text: g?.document || '' }) : g?.document || '');
   const only = h('input', { type: 'checkbox', class: 'md-only', checked: Boolean(ui.only) });
   only.addEventListener('change', () => { ui.only = only.checked; again(); });
   return h('section', { class: 'md-col md-new-version md-main' },
@@ -221,7 +234,7 @@ function mainColumn(s, i, g, ov) {
 function annotatorColumn(s, ov, name) {
   return h('section', { class: 'md-col md-other', 'data-who': name },
     h('header', { class: 'row' }, h('strong', { class: 'md-who', text: name }), prLink(s.annotators.find((x) => x.name === name))),
-    h('pre', { class: 'code md-text', text: `${ov.text[name]?.graph || ''}\n\n${ov.text[name]?.document || ''}` }));
+    h('pre', { class: 'code md-text' }, twoParts(ov.text[name]?.graph || '', '\n\n', ov.text[name]?.document || '')));
 }
 
 /** Everything decided for the document so far, as a file: for comparing a model's adjudication with a person's. */
@@ -327,7 +340,7 @@ function result(s, i, g, left) {
   const tk = s.taken[i];
   return h('section', { class: 'md-result' }, h('h4', { class: 'fx-h', text: t('moResult') }),
     h('div', { class: left ? 'warn' : 'md-decided', text: !tk ? t('moNoBase') : left ? t('moLeft', { n: left }) : t('moNoneLeft') }),
-    tk && g?.penman ? h('details', {}, h('summary', { text: 'UMR' }), h('pre', { class: 'code md-text', text: `${g.penman}\n\n${g.document || ''}` })) : null,
+    tk && g?.penman ? h('details', {}, h('summary', { text: 'UMR' }), h('pre', { class: 'code md-text' }, twoParts(g.penman, '\n\n', g.document || ''))) : null,
     tk ? h('div', { class: 'row' }, h('button', { class: 'btn sm md-edit', text: t('moEdit'), onclick: () => { toast(t('moBack')); setMode('expert'); } }),
       h('button', { class: 'btn sm ghost md-restart', disabled: busy(), title: t('moRestartTitle'), text: t('moRestart'), onclick: () => restart(S.item) })) : null);
 }
@@ -343,7 +356,7 @@ export async function drawMain(el) {
       const differs = !info.same && Boolean(other);
       const [d, g, keys] = await Promise.all([differs ? py('iaa_overview', { i, closed: Object.keys(closedOf(s, i)), seed: seedOf(s, i) }) : { names: [], items: [], text: {}, lines: null, doc_lines: null },
         sentenceGraph(i).catch(() => null), differs ? py('iaa_keys', { i, base: seedOf(s, i) }) : []]);
-      if (S.item !== i || S.mode !== 'moderate') return;
+      if (S.item !== i || S.mode !== 'moderate' || ui.view !== 'sentence') return;
       ui.detail = { key, d, g };
       // the merged version's sentence is not what was put in any more: the moderator changed it
       const mark = hash(resultText(g));
@@ -365,6 +378,9 @@ export async function drawMain(el) {
     }
   }
   const { d, g } = ui.detail;
+  const graphs = await allGraphs();
+  if (S.item !== i || S.mode !== 'moderate' || ui.view !== 'sentence' || ui.detail?.key !== key) return;
+  setNodes(new Map(graphs.filter(Boolean).flatMap((x) => x.nodes.map((n) => [n.var, n]))));
   const now = session();
   const closed = closedOf(now, i);
   // a difference only the seed has is a place decided otherwise than the seed reads it: it is not one to decide
@@ -391,7 +407,8 @@ export async function drawMain(el) {
   const was = el.scrollTop;
   clear(el, agreement(now),
     h('div', { class: 'fx-title' }, h('strong', { text: t('moSentence', { n: i + 1 }) }), h('span', { class: 'note', text: `/ ${total()}` })),
-    h('div', { class: 'fx-sentence', text: S.desc.doc.sents[i]?.text || '' }),
+    sentenceLine(S.desc.doc.sents[i]?.index ?? i + 1, g?.tokens, S.desc.doc.sents[i]?.text),
+    h('div', { class: 'note md-point-note', text: t('moPointNote') }),
     h('div', { class: info.same ? 'md-same' : 'note', text: info.same ? t('moAllSame') : !f || f.f === null ? t('moNoGraph') : t('moDiffer', { f: pct(f.f) }) }),
     info.same ? null : h('div', { class: 'md-cols', style: `--annotators:${d.names.length}` }, mainColumn(now, i, g, d), d.names.map((n) => annotatorColumn(now, d, n))),
     info.same ? null : changesBlock(now, i, items, away),

@@ -25,7 +25,8 @@ import { S, sentenceGraph } from '../../state/session.js';
 import { documentRelations, relationsBlock, sentenceOfVar, ACROSS } from '../../components/relations.js';
 import { t } from '../../i18n/index.js';
 import { ui, docKey, total, hasGraph } from './state.js';
-import { sentenceLine, lightVars, spanOf, editableUmr, closeBox, markSame } from './edit.js';
+import { articleView, lightVars } from '../../components/text-view.js';
+import { editableUmr, closeBox, markSame } from './edit.js';
 import { toolsBlock } from './tools.js';
 
 /** Every sentence's graph (null where there is none yet), kept until the results change. */
@@ -58,17 +59,8 @@ export async function drawDocument(el, go) {
   if (ui.view !== 'document' || S.mode !== 'expert' || key !== `${docKey()}|${S.graphStamp}`) return;
   closeBox();
 
-  const byVar = new Map(graphs.filter(Boolean).flatMap((g) => g.nodes.map((n) => [n.var, n])));
+  const { el: article, byVar, nodesAt, narrowFirst } = articleView(graphs, go);
   const lightThese = lightVars(byVar);
-  // of several nodes on one word, the one with the fewest words is the word itself
-  const width = (n) => spanOf(n).hi - spanOf(n).lo;
-  const narrowFirst = (list) => list.filter((n) => n && n.concept !== 'name' && spanOf(n)).sort((x, y) => width(x) - width(y));
-  // which nodes a word belongs to: "<sentence>:<token>" -> their variables
-  const atWord = new Map();
-  for (const n of byVar.values()) {
-    const p = spanOf(n);
-    for (let k = p ? p.lo : 1; p && k <= p.hi; k++) atWord.set(`${p.s}:${k}`, [...(atWord.get(`${p.s}:${k}`) || []), n.var]);
-  }
 
   const rels = documentRelations(graphs, { onHover: lightThese, onJump: go, open: ui.open.addRel, onToggle: (open) => { ui.open.addRel = open; el.querySelector('.fx-article')?.classList.toggle('picking', open); } });
   const below = h('div', { class: 'fx-doc-below' },
@@ -82,17 +74,7 @@ export async function drawDocument(el, go) {
 
   // a word of the text: its relations marked below while the pointer is on it; clicked, its node is
   // the end of the relation being made
-  const nodesAt = (tok) => atWord.get(`${tok.closest('.fx-sentence').dataset.s}:${tok.dataset.k}`) || [];
   const markRows = (vars) => below.querySelectorAll('.fx-rel').forEach((row) => row.classList.toggle('on', vars.includes(row.dataset.a) || vars.includes(row.dataset.b)));
-  const article = h('div', { class: 'fx-article' }, (S.desc?.doc?.sents || []).map((s, i) => h('div', { class: `fx-art-row${graphs[i] ? '' : ' new'}`, 'data-s': s.index },
-    h('button', { class: 'btn sm link fx-art-num', title: t('fxJump', { n: i + 1 }), text: String(i + 1), onclick: () => go(i) }),
-    sentenceLine(s.index, graphs[i]?.tokens || s.tokens, s.text))));
-  // a node's variable, written small after the last of its words (the smallest node of a word first)
-  for (const n of narrowFirst([...byVar.values()])) {
-    const p = spanOf(n);
-    const tok = article.querySelector(`.fx-art-row .fx-sentence[data-s="${p.s}"] [data-k="${p.hi}"]`);
-    if (tok) tok.dataset.vars = tok.dataset.vars ? `${tok.dataset.vars} ${n.var}` : n.var;
-  }
   article.addEventListener('mouseover', (e) => { const tok = e.target.closest?.('.fx-tok'); if (tok) markRows(nodesAt(tok)); });
   article.addEventListener('mouseleave', () => markRows([]));
   article.addEventListener('click', (e) => {

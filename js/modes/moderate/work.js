@@ -19,6 +19,16 @@ export async function compare(annotators) {
   return py('iaa_open', { annotations: annotators.map((a) => ({ name: a.name, text: a.text })) });
 }
 
+/** Every sentence's graph of the new version (null where there is none), kept until the work changes. */
+export async function allGraphs() {
+  const key = `${S.doc}|${S.graphStamp}`;
+  if (ui.graphs?.key !== key) {
+    const n = S.desc?.doc?.sents?.length || 0;
+    ui.graphs = { key, list: Promise.all([...Array(n).keys()].map((i) => sentenceGraph(i).then((g) => (g?.nodes?.length ? g : null)).catch(() => null))) };
+  }
+  return ui.graphs.list;
+}
+
 /** What the merged version has for these sentences right now, remembered: a later change is the moderator's. */
 export async function stamp(list) {
   const marks = {};

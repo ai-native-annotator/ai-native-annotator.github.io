@@ -300,8 +300,29 @@ function fakeGitHub() {
   const rows = await changeRows();
   check('the places that differ are listed one by one, each reading with whose it is, and the ways to decide it: as one of them has it, or in one\'s own words',
     rows.length === 2 && rows.some((r) => /^概念.*alice它-01｜bob它们-01 \|\| s2x \/ → 它们-01 \|\| 用 alice 的,用 bob 的,💬 用自己的话…$/.test(r))
-      && rows.some((r) => /^文档级关系的标签coref.*alice:same-event｜bob:subset-of \|\| coref: \(s1x → :subset-of s2x\)/.test(r))
+      && rows.some((r) => /^文档级关系的标签coref.*alice:same-event｜bob:subset-of \|\| coref: \(s1x「玳」 → :subset-of s2x「它」\)/.test(r))
       && (await page.$$eval('.md-use-all', (e) => e.map((x) => x.textContent).join())) === '全部用 alice 的（2）,全部用 bob 的（2）', rows.join(' ## '));
+  // every variable can be pointed at, and those of the document level say what they stand for
+  await page.hover('.md-new-version .md-doc-part .var-ref[data-var="s1x"]');
+  check('in the document-level annotation every variable is followed by its words, and pointing at one marks its words in the sentence',
+    /s1x「玳」/.test(await page.textContent('.md-new-version .md-doc-part')) && /s1x「玳」/.test(await page.textContent('.md-other[data-who="bob"] .md-doc-part'))
+      && !(await page.$('.md-graph-part .var-gloss')) && (await page.$$eval('.md-main .fx-sentence .fx-tok', (e) => e.length)) > 1);
+  await page.hover('.md-new-version .md-graph-part .var-ref[data-var="s2x"]');
+  const litHere = await page.$$eval('.md-main .fx-tok.on', (e) => e.map((x) => x.textContent).join(''));
+  check('pointing at a variable of the graph marks its words in the sentence', litHere === '它', litHere);
+  // the whole document: the text above, every document-level relation below, differences decided there
+  await page.click('.md-whole');
+  await page.waitForSelector('.md-main.whole .fx-article .fx-art-row');
+  const panes = await page.$$eval('.md-doc-rels .fx-rel-group', (e) => e.map((g) => `${g.dataset.group}:${g.querySelectorAll('.fx-rel').length}:${g.querySelectorAll('.md-rel-diff:not(.closed)').length}`));
+  await page.hover('.md-rel-diff .fx-end[data-var="s1x"]');
+  const litDoc = await page.$$eval('.fx-article .fx-tok.on', (e) => e.map((x) => `${x.closest('.fx-sentence').dataset.s}:${x.textContent}`).join());
+  check('the whole document: the text above; below, every sentence\'s temporal, coreference and modal relations in a pane each, the place that differs among them with both readings; pointing at it marks its words in the text',
+    (await page.$$eval('.fx-article .fx-art-row', (e) => e.length)) === 3 && panes.length === 3 && panes.some((x) => /^coref:\d+:1$/.test(x)) && panes.filter((x) => /:0$/.test(x)).length === 2
+      && /alice:same-event｜bob:subset-of/.test(await page.textContent('.md-rel-diff')) && /s1x「玳」[\s\S]*s2x「它」/.test(await page.textContent('.md-rel-diff .md-rel-ends'))
+      && /1:玳/.test(litDoc) && /还有 1 处没定/.test(await page.textContent('.md-whole-left')), `${panes.join(' | ')} · ${litDoc}`);
+  await page.click('.fx-article .fx-art-num >> nth=1');
+  await page.waitForSelector('.md-main .md-cols');
+  check('a sentence\'s number in the whole text goes back to that sentence', /第 2 句/.test(await page.textContent('.md-main .fx-title')) && !(await page.$('.md-main.whole')));
   check('while a change is open, merging waits', await page.evaluate(() => document.querySelector('.md-merge').disabled)
     && /还有 1 句/.test(await page.getAttribute('.md-merge', 'title')) && /还有 2 处没定/.test(await page.textContent('.md-result')));
   await page.click('.md-ask');

@@ -19,10 +19,11 @@ import { h, toast, composing } from '../../infra/dom.js';
 import { S } from '../../state/session.js';
 import { applyPanel } from '../../state/panel.js';
 import { t } from '../../i18n/index.js';
-import { sentenceOfVar, wordsOf } from '../../components/relations.js';
+import { wordsOf } from '../../components/relations.js';
+import { sentenceLine, spanOf, light, lightVars } from '../../components/text-view.js';
 import { CHANGE } from './state.js';
 
-export { wordsOf };
+export { wordsOf, sentenceLine, spanOf, light, lightVars };
 
 /** The roles a relation usually has, offered when its label is changed (any other can be typed). */
 const ROLES = ['ARG0', 'ARG1', 'ARG2', 'ARG3', 'ARG4', 'ARG5', 'actor', 'undergoer', 'theme', 'experiencer', 'stimulus', 'recipient', 'affectee',
@@ -41,53 +42,8 @@ const VALUES = {
 
 const isZh = () => S.desc?.doc?.lang === 'zh';
 
-// ------------------------------------------------------------------ words marked in the text
-
-/** A sentence, token by token (`tokens`; without them, its plain text): `index` is its number in the document. */
-export function sentenceLine(index, tokens, text) {
-  return tokens?.length
-    ? h('div', { class: 'fx-sentence', 'data-s': index }, tokens.flatMap((w, k) => [k && !isZh() ? ' ' : null, h('span', { class: 'fx-tok', 'data-k': k + 1, text: w })]))
-    : h('div', { class: 'fx-sentence', 'data-s': index, text: text || '' });
-}
-
-/** The place a node is aligned to: {s: its sentence's number, lo, hi}; null for a node aligned to nothing. */
-export function spanOf(n) {
-  const s = sentenceOfVar(n?.var);
-  if (!s || !n.align || n.align === '0-0') return null;
-  const [lo, hi] = n.align.split('-').map(Number);
-  return { s, lo, hi };
-}
-
-/**
- * These places ([{s, lo, hi}]) marked in the sentences on screen, and nothing else. Where the text
- * scrolls in a box of its own (the whole document), the first of them is brought into view.
- */
-export function light(places) {
-  const root = document.getElementById('focus');
-  if (!root) return;
-  root.querySelectorAll('.fx-tok.on').forEach((x) => x.classList.remove('on'));
-  let first = null;
-  for (const p of places) {
-    const line = root.querySelector(`.fx-sentence[data-s="${p.s}"]`);
-    if (!line) continue;
-    for (let k = p.lo; k <= p.hi; k++) {
-      const tok = line.querySelector(`[data-k="${k}"]`);
-      if (tok) { tok.classList.add('on'); first = first || tok; }
-    }
-  }
-  const box = first?.closest('.fx-article');
-  if (box) {
-    const r = first.getBoundingClientRect();
-    const b = box.getBoundingClientRect();
-    if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 3;
-  }
-}
-
 // the node whose box is open: its words stay marked until the box closes
 let pinned = null;
-
-/** For the nodes `byVar` (Map variable -> node): a function that marks the words of the variables it is given. */
-export const lightVars = (byVar) => (vars) => light((vars || []).map((v) => spanOf(byVar.get(v))).filter(Boolean));
 
 /** The words a node is aligned to, marked (no node, or one aligned to nothing: none). */
 export function lightWords(n) {

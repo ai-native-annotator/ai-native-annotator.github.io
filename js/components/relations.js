@@ -55,7 +55,7 @@ function groupAndLabel(groups) {
  * then its words (`concept` given: its concept instead, as a modal relation's event is named), and
  * its sentence when it is another.
  */
-function endChip(v, text, here, concept = '') {
+export function endChip(v, text, here, concept = '') {
   const n = sentenceOfVar(v);
   if (!n) return h('span', { class: 'fx-end const', text: tOr(`fxConst.${v}`, v) });
   return h('span', { class: 'fx-end', title: concept ? `${v} / ${concept}「${text}」` : v, 'data-var': v },
@@ -77,7 +77,7 @@ async function relationChanged(fn) {
  * menu when it can be changed) and, when it can, the button that removes it. `here`: the sentence
  * on screen (an end in another sentence says which); null when the row says its own sentence.
  */
-function relationRow(r, index, { edit, here, onHover, onJump, conceptOf }) {
+export function relationRow(r, index, { edit, here, onHover, onJump, conceptOf }) {
   // a modal relation's ends are named by their concepts: the strength is of that event
   const concept = (v) => (r.group === 'modal' && conceptOf ? conceptOf(v) || '' : '');
   const i = index - 1;
