@@ -152,7 +152,7 @@ class Changes:
         if len(rest) == len(changes):
             return graph_changes(rest)
         res = graph_changes(rest) if rest or dry else {"applied": [], "problems": [], "kept": 0, "changed": [],
-                                                       "doc_followed": {"changed": 0, "dropped": 0}, "graph": None}
+                                                       "doc_followed": {"changed": 0, "dropped": 0, "lost": []}, "graph": None}
         of_graph = iter(res.get("applied") or [])
         applied = []
         for c in changes:
@@ -241,6 +241,8 @@ class Changes:
         if not any(a.get("ok") for a in out.get("applied") or []):
             raise StepError("no change could be applied: " + "; ".join(out.get("problems") or []))
         sent = self.doc.sents[i]
+        # (every node's variable by how the document wave names it, as it is before the change: to say which relations went)
+        names = {ref: v for v, ref in self.node_refs(len(self.doc.sents) - 1).items()}
         old_ep = copy.deepcopy(self.eps[SENTENCE_WAVE][i])
         old_ref = {}
         for n in g["nodes"]:
@@ -281,7 +283,7 @@ class Changes:
                 node["changed"] = True
                 changed.append(nid)
         self.refs[i] = refs
-        followed = self._follow_vars(sent.index, old_ref, refs)
+        followed = self._follow_vars(sent.index, old_ref, refs, names)
         if old_ep.get("aligned"):
             # the sentence's alignment was settled and stays as it is: the words found for a node go
             # back on it (unless these changes gave it words, or said it has none), and only a node

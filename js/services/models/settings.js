@@ -28,6 +28,7 @@ export const MODEL_CHOICES = [
   { id: 'sol', label: 'GPT-6.1 Sol', maker: 'openai', openai: 'gpt-6.1-sol', openrouter: 'openai/gpt-6.1-sol' },
   { id: 'sol62', label: 'GPT-6.2 Sol', maker: 'openai', openai: 'gpt-6.2-sol', openrouter: 'openai/gpt-6.2-sol' },
   { id: 'astra', label: 'GPT-6 Astra', maker: 'openai', openai: 'gpt-6-astra', openrouter: 'openai/gpt-6-astra' },
+  { id: 'astra63', label: 'GPT-6.3 Astra', maker: 'openai', openai: 'gpt-6.3-astra', openrouter: 'openai/gpt-6.3-astra' },
 ];
 
 /** Each role's model when none was picked: Haiku for the agent steps, Sol for wave 1, Sonnet for reflection. */

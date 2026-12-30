@@ -103,8 +103,12 @@ function wire() {
 }
 
 /** The toolbar's model menu: which model runs the agent skills from the next step on. */
-/** The model picker is for the wave shown: wave 0's own model (umr_generate), else the agent skills'. */
-const pickRole = () => (S.mode === 'expert' || (S.desc?.waves?.[0]?.name === S.wave && S.wave === 'generate') ? 'generate' : 'haiku');
+/**
+ * The model picker is for the wave shown: wave 0's own model (umr_generate), else the agent skills'.
+ * The expert and the moderate mode ask the strong one (their panel skills' role, registry.yaml:
+ * a model's adjudication, its review, the comparison, a change in one's own words).
+ */
+const pickRole = () => (S.mode === 'expert' || S.mode === 'moderate' || (S.desc?.waves?.[0]?.name === S.wave && S.wave === 'generate') ? 'generate' : 'haiku');
 function fillModels() {
   const sel = document.getElementById('model-pick');
   const role = pickRole();

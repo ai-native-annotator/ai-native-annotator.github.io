@@ -5,6 +5,7 @@
  */
 
 import { py } from '../infra/py.js';
+import { toast } from '../infra/dom.js';
 import { llm, settings, modelFor } from '../services/models/index.js';
 import { getLang, t } from '../i18n/index.js';
 import { S, changed, refresh, status } from './session.js';
@@ -52,6 +53,11 @@ export async function askPanel(name, i, signal, { comment = '', upto, onTool, pa
 /** The changes a person picked, applied by the entry's review skill (apply_change); the steps follow. */
 export async function applyPanel(name, i, changes) {
   const r = await py('apply_changes', { name, i, changes });
+  // a node that went took the document-level relations that named it: said, one by one
+  const lost = r?.doc_followed?.lost || [];
+  if (lost.length) {
+    toast(t('docLost', { n: lost.length, list: lost.map((x) => `${x.group}: (${x.source} :${x.relation} ${x.target})`).join('；') }), 12000);
+  }
   changed();
   if (S.preview?.key === panelKey(i)) S.preview = null;
   await refresh();

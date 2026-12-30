@@ -112,11 +112,14 @@ class Relations:
                     out[var] = self._ref_of(sent.index, step, x.get("var"))
         return out
 
-    def _rename_doc_nodes(self, fix):
+    def _rename_doc_nodes(self, fix, names=None):
         """Every document-level relation's source and target through fix(name) -> (new name, whether
-        it changed); a relation whose node is gone (None) goes. Returns {"changed", "dropped"},
-        counted in the steps' outputs (their machine outputs and stored values follow too)."""
+        it changed); a relation whose node is gone (None) goes. Returns {"changed", "dropped",
+        "lost"}, counted in the steps' outputs (their machine outputs and stored values follow
+        too); `lost` lists the relations that went, their ends by variable (`names`: {how the
+        document wave names a node: its variable}, as it was before)."""
         changed = dropped = 0
+        lost, names = [], names or {}
         for dep in (self.eps.get("document") or {}).values():
             for d in dep["nodes"].values():
                 for field in ("output", "machine_output", "stored"):
@@ -131,16 +134,21 @@ class Relations:
                         src, a = fix(r.get("source"))
                         tgt, b = fix(r.get("target"))
                         if src is None or tgt is None:
-                            dropped += field == "output"
+                            if field == "output":
+                                dropped += 1
+                                lost.append({"group": r.get("group") or d.get("skill"), "relation": r.get("relation"),
+                                             "source": names.get(str(r.get("source")), r.get("source")),
+                                             "target": names.get(str(r.get("target")), r.get("target")),
+                                             "gone": [names.get(str(r.get(k)), r.get(k)) for k, v in (("source", src), ("target", tgt)) if v is None]})
                             continue
                         if a or b:
                             changed += field == "output"
                             r = dict(r, source=src, target=tgt)
                         kept.append(r)
                     o["relations"] = kept
-        return {"changed": changed, "dropped": dropped}
+        return {"changed": changed, "dropped": dropped, "lost": lost}
 
-    def _follow_vars(self, index, old_ref, refs):
+    def _follow_vars(self, index, old_ref, refs, names=None):
         """Document-level relations that named a node of sentence `index` ("<index>:<step>/<var>")
         name it by its new step; a relation with a node that is gone goes."""
         def fix(x):
@@ -149,7 +157,7 @@ class Relations:
                 return x, False
             var = old_ref[str(x)]
             return refs.get(var), refs.get(var) != str(x)
-        return self._rename_doc_nodes(fix)
+        return self._rename_doc_nodes(fix, names)
 
     def follow_doc_refs(self, i, step, old, new):
         """After a step of sentence i changed its output (a local change, a person's edit), the

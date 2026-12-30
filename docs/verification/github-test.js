@@ -425,6 +425,12 @@ function fakeGitHub() {
       && /^① 概念 \|.*\| bob: 它们-01 \| 测试：concept$/.test(logRows[0]) && /^⑤ 文档级关系 \|.*\| alice: :same-event \| 测试：document$/.test(logRows[1]), logRows.join(' ## '));
   check('nothing is left to decide: the place it kept is closed as decided by the model, and merging is offered',
     (await changeRows()).length === 0 && /在全文里看/.test(await page.textContent('.md-doc-left')) && !(await page.evaluate(() => document.querySelector('.md-merge').disabled)));
+  const picker = await page.evaluate(async () => {
+    const { currentChoice } = await import('./js/services/models/index.js');
+    const sel = document.getElementById('model-pick');
+    return `${sel.dataset.role}:${sel.value === currentChoice('generate').id}:${[...sel.options].some((o) => o.value === 'astra63')}`;
+  });
+  check('the model menu of the toolbar is, in this mode, the model that adjudicates (the role its skills ask), and offers GPT-6.3 Astra', picker === 'generate:true:true', picker);
   // the reason is read at the place itself, and pointing at the place shows it in the graphs above
   await page.click('.md-away > summary');
   await page.hover('.md-away .md-was');

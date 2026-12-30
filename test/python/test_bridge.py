@@ -677,6 +677,17 @@ class Comparison(unittest.TestCase):
         # the other's own text is read beside the base: its nodes under the base's names
         self.assertIn("(s1d / dead-01", iaa_changes(i=0, other="ben")["text"]["graph"])
 
+    def test_a_node_deleted_takes_its_document_level_relations_and_says_which(self):
+        moderating("mod_lost")
+        before = call("graph", i=0)["document"]
+        self.assertIn("(s1l :overlap s1m)", before)
+        res = call("apply_changes", i=0, name="global_change", changes=[{"op": "delete_node", "var": "s1m"}])
+        lost = res["doc_followed"]["lost"]
+        self.assertEqual(res["doc_followed"]["dropped"], len(lost))
+        self.assertIn(("s1l", "overlap", "s1m"), {(x["source"], x["relation"], x["target"]) for x in lost})
+        self.assertTrue(all(x["gone"] == ["s1m"] for x in lost))
+        self.assertNotIn("s1m", call("graph", i=0)["document"])
+
     def test_a_modal_strength_that_differs_is_not_drawn_in_the_sentence_graph(self):
         moderating("mod_modstr", GOLD.replace(":full-affirmative", ":partial-affirmative", 1))
         ov = call("iaa_overview", i=0)
